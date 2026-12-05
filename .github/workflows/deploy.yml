@@ -3,6 +3,8 @@ name: Deploy to Shared Hosting
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       environment:
@@ -88,11 +90,31 @@ jobs:
           fi
           echo 'Only the tracked .env.example template is present.'
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: mcp-server/package-lock.json
+
+      - name: Install MCP server dependencies
+        working-directory: mcp-server
+        run: npm ci
+
+      - name: Build MCP server
+        working-directory: mcp-server
+        run: npm run build
+
+      - name: Test MCP server
+        working-directory: mcp-server
+        run: npm test
+
       - name: Report working tree status
         run: git status --short
 
   deploy:
     name: Deploy to Shared Hosting
+    if: github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
     environment:

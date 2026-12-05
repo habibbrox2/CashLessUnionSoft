@@ -75,9 +75,10 @@ function startMcpHttpProcess(port, envOverrides = {}) {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
+    let stderr = '';
     const timeout = setTimeout(() => {
       child.kill();
-      reject(new Error('MCP HTTP server failed to start in time'));
+      reject(new Error(`MCP HTTP server failed to start in time. stderr: ${stderr}`));
     }, 5000);
 
     child.stdout.on('data', (chunk) => {
@@ -88,11 +89,33 @@ function startMcpHttpProcess(port, envOverrides = {}) {
     });
 
     child.stderr.on('data', (chunk) => {
-      const text = chunk.toString();
-      if (text.includes('Fatal')) {
+      stderr += chunk.toString();
+    });
+
+    child.on('exit', (code) => {
+      if (code !== 0) {
         clearTimeout(timeout);
-        reject(new Error(text));
+        reject(new Error(stderr || `MCP HTTP server exited with code ${code}`));
       }
+    });
+  });
+}
+
+function waitForExit(child, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    let stderr = '';
+    const timeout = setTimeout(() => {
+      child.kill();
+      reject(new Error(`Process did not exit in time. stderr: ${stderr}`));
+    }, timeoutMs);
+
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString();
+    });
+
+    child.on('exit', (code, signal) => {
+      clearTimeout(timeout);
+      resolve({ code, signal, stderr });
     });
   });
 }
@@ -129,7 +152,7 @@ test('UnionApiClient communicates with /api/mcp/* endpoints', async () => {
 
 test('Remote MCP HTTP server enforces auth and exposes all 4 tools', async () => {
   const port = 3199;
-  const serverAuthToken = 'mcp-client-secret';
+  const serverAuthToken = 'test-mcp-server-auth-token-32chars-minimum';
   const child = await startMcpHttpProcess(port, {
     UNION_API_BASE_URL: 'http://127.0.0.1:9999',
     MCP_API_TOKEN: 'dummy-php-token',
@@ -150,6 +173,17 @@ test('Remote MCP HTTP server enforces auth and exposes all 4 tools', async () =>
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
     });
     assert.equal(unauthRes.status, 401);
+
+    // 2b. Wrong auth scheme should be rejected
+    const wrongSchemeRes = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Basic ${serverAuthToken}`,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+    });
+    assert.equal(wrongSchemeRes.status, 401);
 
     // 3. Authorized initialize
     const initRes = await fetch(`http://127.0.0.1:${port}/mcp`, {
@@ -199,4 +233,51 @@ test('Remote MCP HTTP server enforces auth and exposes all 4 tools', async () =>
   } finally {
     child.kill();
   }
+});
+
+test('HTTP server fails closed when MCP_SERVER_AUTH_TOKEN is missing', async () => {
+  const env = { ...process.env, PORT: '3198', UNION_API_BASE_URL: 'http://127.0.0.1:9999', MCP_API_TOKEN: 'dummy-php-token' };
+  delete env.MCP_SERVER_AUTH_TOKEN;
+  const child = spawn(process.execPath, ['dist/index.js'], {
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  const result = await waitForExit(child);
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /MCP_SERVER_AUTH_TOKEN is required/);
+});
+
+test('HTTP server fails closed when MCP_SERVER_AUTH_TOKEN is too short', async () => {
+  const child = spawn(process.execPath, ['dist/index.js'], {
+    env: {
+      ...process.env,
+      PORT: '3197',
+      UNION_API_BASE_URL: 'http://127.0.0.1:9999',
+      MCP_API_TOKEN: 'dummy-php-token',
+      MCP_SERVER_AUTH_TOKEN: 'short-token',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  const result = await waitForExit(child);
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /at least 32 characters/);
+});
+
+test('HTTP server fails closed when MCP_SERVER_AUTH_TOKEN is whitespace-only', async () => {
+  const child = spawn(process.execPath, ['dist/index.js'], {
+    env: {
+      ...process.env,
+      PORT: '3196',
+      UNION_API_BASE_URL: 'http://127.0.0.1:9999',
+      MCP_API_TOKEN: 'dummy-php-token',
+      MCP_SERVER_AUTH_TOKEN: '                                ',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  const result = await waitForExit(child);
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /MCP_SERVER_AUTH_TOKEN is required/);
 });
