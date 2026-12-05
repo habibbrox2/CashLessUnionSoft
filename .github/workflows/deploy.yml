@@ -3,6 +3,8 @@ name: Deploy to Shared Hosting
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       environment:
@@ -51,6 +53,9 @@ jobs:
       - name: Install test dependencies
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
 
+      - name: Run PHPUnit unit and security tests
+        run: vendor/bin/phpunit --bootstrap tests/bootstrap.php tests/Unit
+
       - name: Lint PHP files
         shell: bash
         run: |
@@ -92,6 +97,7 @@ jobs:
         run: git status --short
 
   deploy:
+    if: github.event_name != 'pull_request'
     name: Deploy to Shared Hosting
     needs: test
     runs-on: ubuntu-latest
