@@ -35,7 +35,10 @@ if (!function_exists('isMcpApiRequest')) {
         }
         $normalized = '/' . ltrim($path, '/');
 
-        return $normalized === '/api/mcp' || strpos($normalized, '/api/mcp/') === 0;
+        return $normalized === '/mcp'
+            || strpos($normalized, '/mcp/') === 0
+            || $normalized === '/api/mcp'
+            || strpos($normalized, '/api/mcp/') === 0;
     }
 }
 

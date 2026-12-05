@@ -8,6 +8,8 @@ final class McpAuthHelperTest extends TestCase
 {
     public function testIsMcpApiRequestMatchesOnlyMcpPaths(): void
     {
+        $this->assertTrue(isMcpApiRequest('/mcp'));
+        $this->assertTrue(isMcpApiRequest('/mcp?foo=bar'));
         $this->assertTrue(isMcpApiRequest('/api/mcp/health'));
         $this->assertTrue(isMcpApiRequest('/api/mcp/applications/nagorik/apply?foo=bar'));
         $this->assertTrue(isMcpApiRequest('/api/mcp'));
