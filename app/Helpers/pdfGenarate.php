@@ -256,7 +256,8 @@ function generatePdf($htmlContent, $Filename = null)
 
     } catch (\Mpdf\MpdfException $e) {
         ob_end_clean();
-        echo 'PDF Generation Error: ' . $e->getMessage();
+        error_log('PDF Error: ' . $e->getMessage());
+        echo 'PDF Generation Error';
     }
 }
 
@@ -324,8 +325,8 @@ function makePdf($htmlContent, $Filename = null, $footerHTML = '', $backgroundIm
 
     } catch (\Mpdf\MpdfException $e) {
         if (ob_get_length()) ob_end_clean();
-        echo 'PDF Generation Error: ' . $e->getMessage();
         error_log('PDF Error: ' . $e->getMessage());
+        echo 'PDF Generation Error';
     }
 }
 
@@ -407,7 +408,7 @@ function birthPdf($htmlContent, $Filename = null, $footerHTML = '', $backgroundI
 
     } catch (\Mpdf\MpdfException $e) {
         if (ob_get_length()) ob_end_clean();
-        echo 'PDF Generation Error: ' . $e->getMessage();
         error_log('PDF Error: ' . $e->getMessage());
+        echo 'PDF Generation Error';
     }
 }

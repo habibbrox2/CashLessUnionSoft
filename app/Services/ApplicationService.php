@@ -776,10 +776,21 @@ class ApplicationService
     public function updateApplication(string $applicationId, array $post, array $files, string $certificateType): array
     {
         $userData = $this->getSessionUserData();
-        $union_id = $userData['union_id'] ?? null;
+        if (!$userData) {
+            return ['status' => 'error', 'message' => 'Authentication required'];
+        }
 
-        // Fetch existing application
-        $application = $this->appManager->getApplicationByApplicationId($applicationId);
+        $isSuperAdmin = ((int)($userData['role_id'] ?? 0) === 1);
+        $union_id = $userData['union_id'] ?? null;
+        if (!$isSuperAdmin && $union_id === null) {
+            return ['status' => 'error', 'message' => 'Unauthorized'];
+        }
+
+        // Fetch existing application scoped by union for non-superadmin users
+        $application = $this->appManager->getApplicationByApplicationId(
+            $applicationId,
+            $isSuperAdmin ? null : (int)$union_id
+        );
         if (!$application) {
             return ['status' => 'error', 'message' => 'Application not found'];
         }

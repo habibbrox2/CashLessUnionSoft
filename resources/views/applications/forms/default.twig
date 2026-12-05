@@ -4,7 +4,6 @@
 {% block header_title %}  {{ certificate_type_bn ?? 'আবেদন ফরম' }} {% endblock %}
 
 {% block content %}
-{% include 'components/sweetAlert.twig' %}
 {% include 'components/preview_modal.twig' %}
 <link rel="stylesheet" href="/assets/css/forms.css?t={{ "now"|date("Hiss") }}">
 <script src="/assets/js/forms.js?t={{ "now"|date("Hiss") }}"></script>
@@ -145,7 +144,7 @@
             </div>
 
             <button type="submit" class="text-center btn btn-lg px-5 submit-button">
-                {{ application ? 'আপডেট করুন' : 'জমা দিন' }}
+                {{ (data.application_id is defined and not reuse_mode) ? 'আপডেট করুন' : 'জমা দিন' }}
             </button>
         </fieldset>
         </form>
@@ -208,7 +207,7 @@
                 }
                 if (ownNameRadio) ownNameRadio.checked = true;
                 applicantNameField.value = banglaName;
-                applicantNameField.readOnly = false;
+                applicantNameField.readOnly = true;
                 applicantNameField.style.backgroundColor = '#e9ecef';
             };
             nameBnField.addEventListener('input', function() {
@@ -232,7 +231,7 @@
                 let previewHTML = '';
                 if (url) {
                     if (url.match(/\.(jpg|jpeg|png|gif)$/i)) {
-                        previewHTML = `<img src="${url}" class="img-fluid rounded shadow-sm" style="max-width:100px">`;
+                        previewHTML = `<img src="${url}" alt="ডকুমেন্ট প্রিভিউ" class="img-fluid rounded shadow-sm" style="max-width:100px">`;
                     } else if (url.match(/\.pdf$/i)) {
                         previewHTML = `<button type="button" class="btn btn-link p-0" data-preview="${url}" data-preview-title="PDF">PDF দেখুন</button>`;
                     } else {
@@ -242,7 +241,7 @@
                 }
                 row.innerHTML = `
                     <div class="col-md-5">
-                        <input type="file" name="documents[]" class="form-control file-input">
+                        <input type="file" name="documents[]" class="form-control file-input" aria-label="ডকুমেন্ট ফাইল নির্বাচন করুন">
                     </div>
                     <div class="col-md-5 preview-area">${previewHTML}</div>
                     <div class="col-md-2 d-flex gap-2">

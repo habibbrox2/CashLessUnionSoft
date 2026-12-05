@@ -1,10 +1,9 @@
-{# /death/form.twig  #}
+﻿{# /death/form.twig  #}
 {% extends "layout.twig" %}
 
 {% block title %} মৃত্য নিবন্ধন{% endblock %}
 
 {% block content %}
-{% include 'components/sweetAlert.twig' %}
 <div class="container my-5">
     <h1 class="mb-4 text-center">{{ header_title ?? (death.id ? 'মৃত্য নিবন্ধন (সম্পাদনা)' : 'নতুন মৃত্য নিবন্ধন') }}</h1>
 

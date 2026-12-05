@@ -25,12 +25,14 @@ $router->get('/birth', function() use ($twig, $authService) {
     ]);
 });
 
-$router->get('/api/births', function() use ($birthService) {
+$router->get('/api/births', function() use ($birthService, $authService) {
+    $authService->ensureCan('manage_births');
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode($birthService->formatBirthList(), JSON_UNESCAPED_UNICODE);
 });
 
-$router->get('/api/birth/addresses', function() use ($birthModel) {
+$router->get('/api/birth/addresses', function() use ($birthModel, $authService) {
+    $authService->ensureCan('manage_births');
     header('Content-Type: application/json; charset=utf-8');
     $q = trim($_GET['q'] ?? '');
     if (strlen($q) < 2) {
@@ -72,14 +74,16 @@ $router->post('/birth/save', function() use ($birthService, $authService) {
         $result = $birthService->saveBirth($_POST);
         echo json_encode($result, JSON_UNESCAPED_UNICODE);
     } catch (\Throwable $e) {
+        error_log('Birth save error: ' . $e->getMessage());
         echo json_encode([
-            'alert' => ['type' => 'danger', 'message' => $e->getMessage() ?: '⚠️ সার্ভার ত্রুটি ঘটেছে।']
+            'alert' => ['type' => 'danger', 'message' => '⚠️ সার্ভার ত্রুটি ঘটেছে।']
         ], JSON_UNESCAPED_UNICODE);
     }
 });
 
 // GET : Birth PDF - all processing delegated to BirthService
-$router->get('/birth/pdf/{id}', function($id) use ($birthService) {
+$router->get('/birth/pdf/{id}', function($id) use ($birthService, $authService) {
+    $authService->ensureCan('manage_births');
     $birthService->generateBirthPdf((int)$id);
 });
 
@@ -92,8 +96,9 @@ $router->post('/birth/delete/{id}', function($id) use ($birthService, $authServi
         $result = $birthService->deleteBirth((int)$id);
         echo json_encode($result, JSON_UNESCAPED_UNICODE);
     } catch (\Throwable $e) {
+        error_log('Birth/Death operation error: ' . $e->getMessage());
         echo json_encode([
-            'alert' => ['type' => 'danger', 'message' => $e->getMessage()]
+            'alert' => ['type' => 'danger', 'message' => '⚠️ সার্ভার ত্রুটি ঘটেছে।']
         ], JSON_UNESCAPED_UNICODE);
     }
 });
@@ -101,7 +106,8 @@ $router->post('/birth/delete/{id}', function($id) use ($birthService, $authServi
 // ================================================================
 // BDRIS Integration
 // ================================================================
-$router->get('/birth/bdris/init', function() {
+$router->get('/birth/bdris/init', function() use ($authService) {
+    $authService->ensureCan('manage_births');
     header('Content-Type: application/json; charset=utf-8');
     try {
         $res = bdris_generate_captcha();
@@ -116,11 +122,13 @@ $router->get('/birth/bdris/init', function() {
             'captcha_data_uri' => $res['captcha_data_uri'] ?? ''
         ]);
     } catch (\Throwable $e) {
-        echo json_encode(['ok' => false, 'error' => $e->getMessage()]);
+        error_log('BDRIS request error: ' . $e->getMessage());
+        echo json_encode(['ok' => false, 'error' => 'সার্ভার ত্রুটি ঘটেছে।']);
     }
 });
 
-$router->post('/birth/bdris/submit', function() {
+$router->post('/birth/bdris/submit', function() use ($authService) {
+    $authService->ensureCan('manage_births');
     header('Content-Type: application/json; charset=utf-8');
     $ubrn = $_POST['ubrn'] ?? '';
     // Input is DD-MM-YYYY; BDRIS requires YYYY-MM-DD
@@ -142,7 +150,8 @@ $router->post('/birth/bdris/submit', function() {
         }
         echo json_encode(['ok' => true, 'data' => $res]);
     } catch (\Throwable $e) {
-        echo json_encode(['ok' => false, 'error' => $e->getMessage()]);
+        error_log('BDRIS request error: ' . $e->getMessage());
+        echo json_encode(['ok' => false, 'error' => 'সার্ভার ত্রুটি ঘটেছে।']);
     }
 });
 
@@ -195,8 +204,9 @@ $router->post('/death/save', function() use ($birthService, $authService) {
         $result = $birthService->saveDeath($_POST);
         echo json_encode($result, JSON_UNESCAPED_UNICODE);
     } catch (\Throwable $e) {
+        error_log('Birth/Death operation error: ' . $e->getMessage());
         echo json_encode([
-            'alert' => ['type' => 'danger', 'message' => $e->getMessage()]
+            'alert' => ['type' => 'danger', 'message' => '⚠️ সার্ভার ত্রুটি ঘটেছে।']
         ], JSON_UNESCAPED_UNICODE);
     }
 });
@@ -215,8 +225,9 @@ $router->post('/death/delete/{id}', function($id) use ($birthService, $authServi
         $result = $birthService->deleteBirth((int)$id);
         echo json_encode($result, JSON_UNESCAPED_UNICODE);
     } catch (\Throwable $e) {
+        error_log('Birth/Death operation error: ' . $e->getMessage());
         echo json_encode([
-            'alert' => ['type' => 'danger', 'message' => $e->getMessage()]
+            'alert' => ['type' => 'danger', 'message' => '⚠️ সার্ভার ত্রুটি ঘটেছে।']
         ], JSON_UNESCAPED_UNICODE);
     }
 });

@@ -93,29 +93,13 @@ if (!function_exists('autoVerifyCsrf')) {
 
         if (!in_array($method, $protected, true)) return;
 
-        $token = $_POST['csrf_token'] ?? $_GET['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+        // Stateless MCP API routes use Bearer token authentication instead of browser CSRF sessions.
+        if (function_exists('isMcpApiRequest') && isMcpApiRequest()) return;
 
-        // Primary check: session-based
+        $token = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+
+        // Primary check: session-based (do not fall back to unsigned cookies)
         $valid = verifyCsrfToken($token);
-
-        // Fallback: if session check failed, try cookie-based double-submit pattern
-        // This handles the case where the session was lost/regenerated (e.g., login in another tab)
-        // but the browser still has the CSRF cookie from the original page render.
-        if (!$valid && !empty($token) && isset($_COOKIE['csrf_cookie'])) {
-            $valid = hash_equals($_COOKIE['csrf_cookie'], $token);
-            if ($valid) {
-                // Token matches cookie but not session — session was lost.
-                // Restore the session token so subsequent requests in this session work.
-                error_log(
-                    sprintf(
-                        '[CSRF RECOVER] session recovered via cookie fallback: method=%s, uri=%s',
-                        $method,
-                        $_SERVER['REQUEST_URI'] ?? 'unknown'
-                    )
-                );
-                $_SESSION['csrf_token'] = $token;
-            }
-        }
 
         if (!$valid) {
             // Log diagnostic info before rejecting

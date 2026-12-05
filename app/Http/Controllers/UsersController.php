@@ -103,7 +103,7 @@ $router->post('/profile/update', function () use ($auth, $userService, $mysqli) 
         if ($uploadUrl !== null) {
             // Delete old profile picture from disk
             if (!empty($existingUser['profile_picture_url'])) {
-                $oldPath = __DIR__ . '/../../public' . $existingUser['profile_picture_url'];
+                $oldPath = BASE_PATH . '/public' . $existingUser['profile_picture_url'];
                 if (file_exists($oldPath)) {
                     @unlink($oldPath);
                 }
@@ -371,11 +371,20 @@ $router->get('/users/{id}', function ($id) use ($twig, $auth, $authService, $mys
     $auth->requireLogin();
     $authService->ensureCan('manage_users', 'users');
 
+    $currentUser = $auth->getUserData(false);
+    $isSuperAdmin = ((int)($currentUser['role_id'] ?? 0) === 1);
+
     $userModel = new UserModel($mysqli);
     $profileData = $userModel->getUserDetails((int)$id);
 
     if (!$profileData) {
         renderError(404, 'ব্যবহারকারী খুঁজে পাওয়া যায়নি');
+        return;
+    }
+
+    if (!$isSuperAdmin && (($currentUser['union_id'] ?? null) === null || (int)($profileData['union_id'] ?? 0) !== (int)$currentUser['union_id'])) {
+        http_response_code(403);
+        renderError(403, 'অন্য ইউনিয়নের ব্যবহারকারী দেখার অনুমতি নেই');
         return;
     }
 
@@ -513,6 +522,12 @@ $router->post('/users/{id}/edit', function ($id) use ($auth, $authService, $user
             throw new Exception('এই ইমেইল ইতিমধ্যে অন্য কেউ ব্যবহার করছে।');
         }
 
+        $currentUser = $auth->getUserData(false);
+        $isSuperAdmin = ((int)($currentUser['role_id'] ?? 0) === 1);
+        if (!$isSuperAdmin && (($currentUser['union_id'] ?? null) === null || (int)($existingUser['union_id'] ?? 0) !== (int)$currentUser['union_id'])) {
+            throw new Exception('অন্য ইউনিয়নের ব্যবহারকারী সম্পাদনার অনুমতি নেই');
+        }
+
         $data = [
             'username' => $inputUsername,
             'email' => $inputEmail,
@@ -523,7 +538,9 @@ $router->post('/users/{id}/edit', function ($id) use ($auth, $authService, $user
             'status' => $_POST['status'] ?? $existingUser['status'],
             'status_note' => sanitize_input($_POST['status_note'] ?? $existingUser['status_note'] ?? ''),
             'role_id' => (int)($_POST['role_id'] ?? $existingUser['role_id']),
-            'union_id' => !empty($_POST['union_id']) ? (int)$_POST['union_id'] : null,
+            'union_id' => $isSuperAdmin
+                ? (!empty($_POST['union_id']) ? (int)$_POST['union_id'] : null)
+                : ($existingUser['union_id'] ?? null),
             'ward_no' => sanitize_input($_POST['ward_no'] ?? $existingUser['ward_no'] ?? ''),
             'language_preference' => $_POST['language_preference'] ?? $existingUser['language_preference'] ?? 'bn',
             'timezone' => $_POST['timezone'] ?? $existingUser['timezone'] ?? 'Asia/Dhaka',
@@ -540,7 +557,7 @@ $router->post('/users/{id}/edit', function ($id) use ($auth, $authService, $user
             if ($uploadUrl !== null) {
                 // Delete old profile picture from disk
                 if (!empty($existingUser['profile_picture_url'])) {
-                    $oldPath = __DIR__ . '/../../public' . $existingUser['profile_picture_url'];
+                    $oldPath = BASE_PATH . '/public' . $existingUser['profile_picture_url'];
                     if (file_exists($oldPath)) {
                         @unlink($oldPath);
                     }
@@ -646,9 +663,10 @@ $router->post('/users/bulk-toggle-status', function () use ($auth, $authService,
     $authService->ensureCan('manage_users', 'users');
     header('Content-Type: application/json');
 
+    $currentUser = $auth->getUserData(false);
     $ids = $_POST['user_ids'] ?? [];
     $newStatus = $_POST['status'] ?? 'active';
-    $result = $userService->bulkToggleStatus($ids, $newStatus);
+    $result = $userService->bulkToggleStatus($ids, $newStatus, (int)$currentUser['user_id']);
     echo json_encode($result);
     exit;
 });
@@ -660,5 +678,9 @@ $router->get('/users/export', function () use ($auth, $authService, $userService
     $auth->requireLogin();
     $authService->ensureCan('manage_users', 'users');
 
-    $userService->exportUsersCsv();
+    $currentUser = $auth->getUserData(false);
+    $isSuperAdmin = ((int)($currentUser['role_id'] ?? 0) === 1);
+    $unionId = $isSuperAdmin ? null : (int)($currentUser['union_id'] ?? 0);
+
+    $userService->exportUsersCsv($unionId);
 });

@@ -4,10 +4,10 @@
 >
 > A comprehensive web application for managing municipal certificates and digital services in Dhaka, Bangladesh.
 
-[![Repository](https://img.shields.io/badge/Repository-GitHub-blue)](https://github.com/habibbrox2/digital-union)
+[![Repository](https://img.shields.io/badge/Repository-GitHub-blue)](https://github.com/habibbrox2/CashLessUnionSoft)
 [![License](https://img.shields.io/badge/License-MIT-green)](#license)
 [![Language](https://img.shields.io/badge/Language-PHP%208.2-purple)](https://www.php.net/)
-[![Database](https://img.shields.io/badge/Database-MariaDB%2010.4-orange)](https://mariadb.org/)
+[![Database](https://img.shields.io/badge/Database-MariaDB%2010.11-orange)](https://mariadb.org/)
 
 ## 📋 Features
 
@@ -18,13 +18,10 @@
 - ✅ **Multi-language Support** - English and Bengali interfaces
 - ✅ **Document Management** - Upload and verify supporting documents
 
-### Recent Enhancements (July 2026)
-- 🆕 Refactored `ApplicationController` / `ApplicationControllerV2` and `GeoController`
-- 🆕 New `ApplicationService` and `DashboardService` layers
-- 🆕 Certificate template refactor: Bangla/English per-group layouts, shared certificate paragraph partials
-- 🆕 PDF generation updates with corrected certificate templates
-- 🆕 Model and error-handler improvements with validated fields
-- 🆕 Replaced `bg.jpg` with optimized `bg.svg` and `bg_hd.png` assets
+### Recent Enhancements (December 2026)
+- 🔒 **Security Hardening** — Enforced authentication, RBAC, and union scoping across application, birth, user, and settings endpoints; restricted permission mutations to Superadmin; enforced 30-minute session inactivity timeout in `AuthService`; removed unsigned CSRF cookie fallback; added SSRF protection in `GeoService`, server-side MIME/image validation for uploads, TLS verification in BDRIS requests, and sanitized error responses.
+- 🧩 **Unions Management Upgrade** — Added `established_year`, `address_bn`, `address_en`, `latitude`/`longitude` (with Google Maps preview), `union_logo` & `union_stamp_logo` uploads, `is_active`, and `remarks` fields; upgraded `/unions` with multi-criteria filtering (cascading division/district/upazila, status, ward count, expanded search, active filter chips, and preserved pagination).
+- 🎨 **Frontend & Accessibility (a11y) Polish** — Fixed `application_lists.twig` non-superadmin filter crash, `layout.twig` wrapper closure, `public.twig` `new-voter` lookup, duplicate `sweetAlert.twig` includes, and `|raw`/DOM XSS vectors; added skip links, keyboard navigation, `alt`/`aria-label` attributes, and `rel="noopener noreferrer"`.
 
 ## 🔧 Technology Stack
 
@@ -55,8 +52,8 @@
 
 ### 1. Clone Repository
 ```bash
-git clone https://github.com/habibbrox2/digital-union.git
-cd digital-union
+git clone https://github.com/habibbrox2/CashLessUnionSoft.git
+cd CashLessUnionSoft
 git checkout main
 ```
 
@@ -68,16 +65,22 @@ composer install
 ### 3. Environment Setup
 ```bash
 cp .env.example .env
-# Edit .env with your database credentials
+# Edit .env with your database credentials and APP_URL
 ```
 
 ### 4. Database Configuration
 ```bash
 # Create database and import schema
-mysql -u root -p < tdhuedhn_lgdhaka.sql
+mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS cashless_lgdhaka CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+mysql -u root -p cashless_lgdhaka < database/tdhuedhn_lgdhaka.sql
 
-# Or run migrations
-php migrate.php
+# Apply incremental union fields upgrade
+mysql -u root -p cashless_lgdhaka < database/migrations/2026_12_05_upgrade_unions_fields.sql
+```
+
+### 5. Run Locally (Development Server)
+```bash
+php -S 127.0.0.1:8000 -t public
 ```
 
 ### 5. Configure Web Server
@@ -132,9 +135,8 @@ chmod 644 public/index.php
 - `permissions` - Permission mappings
 
 ### Database Statistics (Current)
-- **Total Tables**: 29
-- **Application Records**: 225
-- **Database Size**: ~2.5 MB
+- **Total Tables**: 40
+- **Database Dump Size**: ~3.7 MB (`database/tdhuedhn_lgdhaka.sql`)
 
 ## 🚀 Deployment
 
@@ -193,11 +195,11 @@ php migrate.php
 
 ### Running Tests
 ```bash
-# Database integrity check
-php migrate.php
+# PHPUnit unit & integration tests
+php vendor/bin/phpunit --bootstrap tests/bootstrap.php tests/Unit tests/Integration
 
 # Check error logs
-tail -f storage/logs/migrations.log
+tail -f storage/logs/error.log
 ```
 
 ## 📊 Features Per Application Type
@@ -221,6 +223,11 @@ Contributions are welcome! Please follow these steps:
 
 ## 📝 Changelog
 
+### Version 1.2.0 (December 2026)
+- 🔒 Security audit remediations (auth/RBAC/union scoping, CSRF, upload validation, SSRF, TLS, session timeout, error sanitization)
+- 🧩 Unions module upgrade (additional fields, logo/stamp uploads, cascading multi-filter `/unions` page, and `2026_12_05_upgrade_unions_fields.sql`)
+- 🎨 Frontend bug fixes, XSS hardening, and WCAG accessibility improvements
+
 ### Version 1.1.0 (July 2026)
 - ✅ Certificate template refactor with Bangla/English group layouts
 - ✅ New service layer (`ApplicationService`, `DashboardService`)
@@ -239,7 +246,7 @@ Contributions are welcome! Please follow these steps:
 
 For issues and questions:
 - Email: hrhabib.hrs@gmail.com
-- GitHub Issues: [Create Issue](https://github.com/habibbrox2/digital-union/issues)
+- GitHub Issues: [Create Issue](https://github.com/habibbrox2/CashLessUnionSoft/issues)
 
 ## 📄 License
 
@@ -254,9 +261,9 @@ This project is licensed under the MIT License. See LICENSE file for details.
 
 ---
 
-**Last Updated**: July 22, 2026  
+**Last Updated**: December 5, 2026  
 **Maintained By**: Hr Habib Brox  
-**Repository**: https://github.com/habibbrox2/digital-union
+**Repository**: https://github.com/habibbrox2/CashLessUnionSoft
 
 ## Contributing
 

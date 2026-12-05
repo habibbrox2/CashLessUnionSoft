@@ -68,11 +68,11 @@ class FileUploadService
                 $detectedMime = mime_content_type($_FILES[$photoKey]['tmp_name']);
             }
 
-            if ($detectedMime !== null && strpos($detectedMime, 'image/') !== 0) {
+            if ($detectedMime !== null && (strpos($detectedMime, 'image/') !== 0 || $detectedMime === 'image/svg+xml')) {
                 $photoUploadError = 'আপলোড করা ফাইলটি বৈধ ছবি নয় (সনাক্তকৃত MIME: ' . $detectedMime . ')। শুধুমাত্র ছবির ফাইল অনুমোদিত।';
             } else {
                 $photoExtension = strtolower(pathinfo($_FILES[$photoKey]['name'], PATHINFO_EXTENSION));
-                $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'tiff', 'tif', 'ico', 'avif', 'heic', 'heif', 'jfif'];
+                $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'tif', 'ico', 'avif', 'heic', 'heif', 'jfif'];
 
                 if (!in_array($photoExtension, $allowedExtensions, true)) {
                     $photoUploadError = 'অননুমোদিত ছবির ফরম্যাট (বর্তমান: .' . $photoExtension . ').';
@@ -94,21 +94,46 @@ class FileUploadService
 
         if (!empty($_FILES['documents']['name'][0]) && !empty($_FILES['documents']['tmp_name'][0])) {
             $allowedDocExtensions = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'jfif'];
+            $allowedDocMimes = [
+                'application/pdf',
+                'application/msword',
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                'application/zip',
+                'image/jpeg',
+                'image/png',
+                'image/gif',
+                'image/webp',
+                'image/bmp',
+            ];
+            $maxDocBytes = 10 * 1024 * 1024;
 
             foreach ($_FILES['documents']['name'] as $key => $fileName) {
                 if (empty($fileName)) continue;
+                $fileError = $_FILES['documents']['error'][$key] ?? UPLOAD_ERR_NO_FILE;
                 $fileTmp = $_FILES['documents']['tmp_name'][$key] ?? '';
-                if (empty($fileTmp)) continue;
+                $fileSize = $_FILES['documents']['size'][$key] ?? 0;
+                if ($fileError !== UPLOAD_ERR_OK || empty($fileTmp) || !is_uploaded_file($fileTmp)) continue;
+                if ($fileSize <= 0 || $fileSize > $maxDocBytes) continue;
 
                 $fileExtension = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
-                if (in_array($fileExtension, $allowedDocExtensions, true)) {
-                    $finalDocExtension = ($fileExtension === 'jfif') ? 'jpg' : $fileExtension;
-                    $docFilename = $applicantId . '_doc' . ($key + 1) . '.' . $finalDocExtension;
-                    $fullDocPath = $documentUploadDir . $docFilename;
+                if (!in_array($fileExtension, $allowedDocExtensions, true)) continue;
 
-                    if (move_uploaded_file($fileTmp, $fullDocPath)) {
-                        $documentsPath[] = normalize_file_path('/uploads/documents/' . $docFilename);
-                    }
+                $docMime = null;
+                if (function_exists('finfo_open')) {
+                    $finfo = finfo_open(FILEINFO_MIME_TYPE);
+                    $docMime = $finfo ? finfo_file($finfo, $fileTmp) : null;
+                    if ($finfo) finfo_close($finfo);
+                } elseif (function_exists('mime_content_type')) {
+                    $docMime = mime_content_type($fileTmp);
+                }
+                if ($docMime !== null && !in_array($docMime, $allowedDocMimes, true)) continue;
+
+                $finalDocExtension = ($fileExtension === 'jfif') ? 'jpg' : $fileExtension;
+                $docFilename = $applicantId . '_doc' . ($key + 1) . '.' . $finalDocExtension;
+                $fullDocPath = $documentUploadDir . $docFilename;
+
+                if (move_uploaded_file($fileTmp, $fullDocPath)) {
+                    $documentsPath[] = normalize_file_path('/uploads/documents/' . $docFilename);
                 }
             }
         }

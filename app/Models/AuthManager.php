@@ -75,7 +75,8 @@ class AuthManager {
             if (empty($user['status_note']) || stripos($user['status_note'], 'নিষ্ক্রিয়') === false) {
                 $noteStmt = $this->mysqli->prepare("UPDATE users SET status_note = ? WHERE user_id = ?");
                 if ($noteStmt) {
-                    $noteStmt->bind_param("si", 'লগইন বিতর্কিত: অ্যাকাউন্ট নিষ্ক্রিয়', $user['user_id']);
+                    $inactiveNote = 'লগইন বিতর্কিত: অ্যাকাউন্ট নিষ্ক্রিয়';
+                    $noteStmt->bind_param("si", $inactiveNote, $user['user_id']);
                     $noteStmt->execute();
                     $noteStmt->close();
                 }
@@ -183,10 +184,12 @@ class AuthManager {
         }
         $stmt->close();
 
-        $role_id = 2; // default user role
+        $role_id = 7; // lowest privilege role; account stays inactive until admin approval
+        $status = 'inactive';
+        $statusNote = 'নিবন্ধন অনুমোদনের অপেক্ষায়';
 
-        $stmt = $this->mysqli->prepare("INSERT INTO users (username, email, password, union_id, role_id, created_at) VALUES (?, ?, ?, ?, ?, NOW())");
-        $stmt->bind_param("sssii", $username, $email, $hashedPassword, $union_id, $role_id);
+        $stmt = $this->mysqli->prepare("INSERT INTO users (username, email, password, union_id, role_id, status, status_note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())");
+        $stmt->bind_param("sssiiss", $username, $email, $hashedPassword, $union_id, $role_id, $status, $statusNote);
         $success = $stmt->execute();
         $stmt->close();
 
@@ -196,7 +199,7 @@ class AuthManager {
                 sendWelcomeEmail($email, $username);
             }
             
-            return ['success' => true, 'message' => 'নিবন্ধন সফল হয়েছে! লগইন করুন।'];
+            return ['success' => true, 'message' => 'নিবন্ধন সম্পন্ন হয়েছে! প্রশাসকের অনুমোদনের পর লগইন করতে পারবেন।'];
         }
         
         return ['success' => false, 'message' => 'নিবন্ধন ব্যর্থ হয়েছে।'];
@@ -229,7 +232,11 @@ class AuthManager {
         $stmt->execute();
         $stmt->close();
 
-        $resetLink = (isset($_SERVER['HTTPS']) ? 'https' : 'http') . "://" . $_SERVER['HTTP_HOST'] . "/reset-password?token=" . urlencode($token);
+        $configuredBaseUrl = rtrim($_ENV['APP_URL'] ?? $_ENV['SITE_URL'] ?? (defined('BASE_URL') ? BASE_URL : ''), '/');
+        if ($configuredBaseUrl === '') {
+            $configuredBaseUrl = 'http://localhost';
+        }
+        $resetLink = $configuredBaseUrl . "/reset-password?token=" . urlencode($token);
         
         // 📧 Send password reset email using email helper
         if (function_exists('sendPasswordResetEmail')) {

@@ -134,21 +134,58 @@ class SettingService
     }
 
     /**
+     * Validate an uploaded raster image file using server-side MIME & image checks.
+     */
+    private function validateImageUpload(array $file, int $maxBytes = 5242880): array
+    {
+        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || empty($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) {
+            return ['valid' => false, 'message' => 'Invalid file upload'];
+        }
+
+        if (($file['size'] ?? 0) <= 0 || $file['size'] > $maxBytes) {
+            return ['valid' => false, 'message' => 'File size exceeds allowed limit'];
+        }
+
+        $mimeMap = [
+            'image/jpeg' => 'jpg',
+            'image/png'  => 'png',
+            'image/gif'  => 'gif',
+            'image/webp' => 'webp',
+        ];
+
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        $detectedMime = $finfo ? finfo_file($finfo, $file['tmp_name']) : null;
+        if ($finfo) {
+            finfo_close($finfo);
+        }
+
+        if (!$detectedMime || !isset($mimeMap[$detectedMime])) {
+            return ['valid' => false, 'message' => 'Invalid logo type'];
+        }
+
+        if (@getimagesize($file['tmp_name']) === false) {
+            return ['valid' => false, 'message' => 'Uploaded file is not a valid image'];
+        }
+
+        return ['valid' => true, 'ext' => $mimeMap[$detectedMime]];
+    }
+
+    /**
      * Upload organization logo
      */
     public function uploadOrganizationLogo(array $file): array
     {
+        $validation = $this->validateImageUpload($file);
+        if (!$validation['valid']) {
+            return ['status' => 'error', 'message' => $validation['message']];
+        }
+
         $uploadDir = __DIR__ . '/../../public/uploads/logos/';
         if (!is_dir($uploadDir)) {
             mkdir($uploadDir, 0755, true);
         }
 
-        $allowed = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
-        if (!in_array($file['type'], $allowed)) {
-            return ['status' => 'error', 'message' => 'Invalid logo type'];
-        }
-
-        $fileName = time() . '_' . basename($file['name']);
+        $fileName = time() . '_' . bin2hex(random_bytes(8)) . '.' . $validation['ext'];
         $filePath = $uploadDir . $fileName;
         $dbPath = '/uploads/logos/' . $fileName;
 
@@ -174,13 +211,18 @@ class SettingService
      */
     public function uploadUnionLogo(array $file, string $unionCode, int $unionId): array
     {
+        $validation = $this->validateImageUpload($file);
+        if (!$validation['valid']) {
+            return ['status' => 'error', 'message' => $validation['message']];
+        }
+
         $uploadDir = __DIR__ . '/../../public/uploads/unions/';
         if (!is_dir($uploadDir)) {
             mkdir($uploadDir, 0755, true);
         }
 
         $safe = preg_replace('/[^a-zA-Z0-9_-]/', '', $unionCode);
-        $fileName = $safe . $unionId . '_logo.png';
+        $fileName = $safe . $unionId . '_logo.' . $validation['ext'];
 
         if (!move_uploaded_file($file['tmp_name'], $uploadDir . $fileName)) {
             return ['status' => 'error', 'message' => 'Union logo upload failed'];
@@ -194,13 +236,18 @@ class SettingService
      */
     public function uploadUnionStampLogo(array $file, string $unionCode, int $unionId): array
     {
+        $validation = $this->validateImageUpload($file);
+        if (!$validation['valid']) {
+            return ['status' => 'error', 'message' => $validation['message']];
+        }
+
         $uploadDir = __DIR__ . '/../../public/uploads/unions/';
         if (!is_dir($uploadDir)) {
             mkdir($uploadDir, 0755, true);
         }
 
         $safe = preg_replace('/[^a-zA-Z0-9_-]/', '', $unionCode);
-        $fileName = $safe . $unionId . '_stamp.png';
+        $fileName = $safe . $unionId . '_stamp.' . $validation['ext'];
 
         if (!move_uploaded_file($file['tmp_name'], $uploadDir . $fileName)) {
             return ['status' => 'error', 'message' => 'Union stamp logo upload failed'];

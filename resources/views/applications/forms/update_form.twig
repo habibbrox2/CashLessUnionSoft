@@ -1,10 +1,9 @@
-{% extends "layout.twig" %}
+﻿{% extends "layout.twig" %}
 
 {% block title %}  {{ certificate_type_bn ?? 'তথ্য সংশোধন ফরম' }} {% endblock %}
 {% block header_title %}  {{ certificate_type_bn ?? 'তথ্য সংশোধন ফরম' }} {% endblock %}
 
 {% block content %}
-{% include 'components/sweetAlert.twig' %}
 {% include 'components/preview_modal.twig' %}
 <link rel="stylesheet" href="{{ url }}/assets/css/forms.css?t={{ "now"|date("Hiss") }}">
 

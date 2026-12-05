@@ -26,9 +26,31 @@ class GeoService
      */
     public function fetchAndImportGeo(string $xmlUrl): array
     {
-        // Fetch via cURL
+        $parsed = parse_url(trim($xmlUrl));
+        $scheme = strtolower($parsed['scheme'] ?? '');
+        $host = $parsed['host'] ?? '';
+
+        if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
+            return ['status' => 'error', 'message' => 'Invalid URL scheme or host'];
+        }
+
+        $ips = gethostbynamel($host);
+        if (!$ips || empty($ips)) {
+            return ['status' => 'error', 'message' => 'Could not resolve host'];
+        }
+        foreach ($ips as $ip) {
+            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                return ['status' => 'error', 'message' => 'Access to private or reserved IP ranges is blocked'];
+            }
+        }
+
+        // Fetch via cURL with SSRF safeguards
         $ch = curl_init($xmlUrl);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 15);
         $content = curl_exec($ch);
 
         if (curl_errno($ch)) {

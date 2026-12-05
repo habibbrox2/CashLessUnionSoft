@@ -1,4 +1,4 @@
-{% extends "layout.twig" %}
+﻿{% extends "layout.twig" %}
 
 {% block title %}প্রোফাইল আপডেট{% endblock %}
 {% block header_title %}প্রোফাইল আপডেট{% endblock %}
@@ -20,7 +20,6 @@
             <div class="section-card mb-4">
                 <h3 class="section-title"><i class="fas fa-user-edit text-primary"></i> প্রোফাইল তথ্য</h3>
 
-                {% include 'components/sweetAlert.twig' %}
 
                 <form method="POST" enctype="multipart/form-data" id="profileForm" novalidate>
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

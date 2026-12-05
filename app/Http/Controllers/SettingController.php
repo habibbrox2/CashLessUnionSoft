@@ -94,7 +94,15 @@ $router->post('/settings/union', function () use ($mysqli, $authService) {
 
     $userModel = new UserModel($mysqli);
     $profile = $userModel->getById($userId);
-    $unionId = intval($_POST['union_id'] ?? $profile['union_id'] ?? 0);
+    $isSuperAdmin = ((int)($profile['role_id'] ?? 0) === 1);
+    $requestedUnionId = intval($_POST['union_id'] ?? $profile['union_id'] ?? 0);
+    $unionId = $isSuperAdmin ? $requestedUnionId : intval($profile['union_id'] ?? 0);
+
+    if (!$isSuperAdmin && $requestedUnionId !== $unionId) {
+        http_response_code(403);
+        echo json_encode(['status' => 'error', 'alert' => ['type' => 'error', 'title' => 'নিরাপত্তা', 'message' => 'অন্য ইউনিয়নের সেটিংস পরিবর্তন করার অনুমতি নেই']]);
+        exit;
+    }
 
     if (!$unionId) {
         echo json_encode(['status' => 'error', 'alert' => ['type' => 'error', 'title' => 'ত্রুটি', 'message' => 'ইউনিয়ন পাওয়া যায়নি']]);
@@ -137,12 +145,22 @@ $router->post('/settings/union', function () use ($mysqli, $authService) {
 // ================================================================
 // POST : Get Union Data
 // ================================================================
-$router->any('/settings/get_union_data', function () use ($mysqli) {
+$router->any('/settings/get_union_data', function () use ($mysqli, $authService) {
+    $authService->ensureAdminOrCan('manage_settings');
     header('Content-Type: application/json');
 
     $unionId = filter_input(INPUT_POST, 'union_id', FILTER_VALIDATE_INT);
     if (!$unionId) {
         echo json_encode(['status' => 'error', 'message' => 'Invalid Union ID']);
+        exit;
+    }
+
+    $auth = new AuthManager($mysqli);
+    $user = $auth->getUserData(false);
+    $isSuperAdmin = ((int)($user['role_id'] ?? 0) === 1);
+    if (!$isSuperAdmin && (int)($user['union_id'] ?? 0) !== (int)$unionId) {
+        http_response_code(403);
+        echo json_encode(['status' => 'error', 'message' => 'Unauthorized']);
         exit;
     }
 

@@ -1,0 +1,236 @@
+<?php
+/**
+ * app/Helpers/mcp_rpc.php
+ *
+ * Pure PHP Stateless JSON-RPC 2.0 handler for MCP (Model Context Protocol).
+ * Enables deploying https://yourdomain.com/mcp directly on PHP shared hosting.
+ */
+
+if (!function_exists('getMcpToolDefinitions')) {
+    /**
+     * Return the MCP tool definitions with JSON Schema inputSchema.
+     */
+    function getMcpToolDefinitions(): array
+    {
+        return [
+            [
+                'name' => 'get_certificate_types',
+                'description' => 'List all available Union Parishad certificate types (e.g., nagorik, trade, warish, character) and their Bangla/English names.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'union_id' => [
+                            'type' => 'integer',
+                            'description' => 'Optional Union ID to filter application counts.',
+                        ],
+                    ],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
+                'name' => 'submit_certificate_application',
+                'description' => 'Submit a new Union Parishad certificate application. IMPORTANT: Before calling this tool, always summarize all collected applicant details and ask the user to confirm.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'certificate_type' => ['type' => 'string', 'description' => 'Certificate slug, e.g. "nagorik", "trade", "warish", "character".'],
+                        'union_code' => ['type' => 'string', 'description' => 'Union code where the application is being submitted.'],
+                        'name_bn' => ['type' => 'string', 'description' => 'Applicant full name in Bangla.'],
+                        'name_en' => ['type' => 'string', 'description' => 'Applicant full name in English.'],
+                        'father_name_bn' => ['type' => 'string', 'description' => 'Father name in Bangla.'],
+                        'father_name_en' => ['type' => 'string', 'description' => 'Father name in English.'],
+                        'mother_name_bn' => ['type' => 'string', 'description' => 'Mother name in Bangla.'],
+                        'mother_name_en' => ['type' => 'string', 'description' => 'Mother name in English.'],
+                        'nid' => ['type' => 'string', 'description' => 'National ID number (10, 13, or 17 digits).'],
+                        'birth_id' => ['type' => 'string', 'description' => 'Birth Registration number (17 digits).'],
+                        'passport_no' => ['type' => 'string', 'description' => 'Passport number if applicable.'],
+                        'birth_date' => ['type' => 'string', 'description' => 'Date of birth (YYYY-MM-DD).'],
+                        'gender' => ['type' => 'string', 'description' => 'Gender (male, female, other).'],
+                        'applicant_phone' => ['type' => 'string', 'description' => 'Applicant mobile number.'],
+                        'religion' => ['type' => 'string', 'description' => 'Religion.'],
+                        'marital_status' => ['type' => 'string', 'description' => 'Marital status.'],
+                        'occupation' => ['type' => 'string', 'description' => 'Occupation.'],
+                        'present_ward_no' => ['type' => 'string', 'description' => 'Present address ward number.'],
+                        'present_village_bn' => ['type' => 'string', 'description' => 'Present village/area in Bangla.'],
+                        'present_village_en' => ['type' => 'string', 'description' => 'Present village/area in English.'],
+                        'present_postoffice_bn' => ['type' => 'string', 'description' => 'Present post office in Bangla.'],
+                        'present_upazila_bn' => ['type' => 'string', 'description' => 'Present upazila in Bangla.'],
+                        'present_district_bn' => ['type' => 'string', 'description' => 'Present district in Bangla.'],
+                        'permanent_ward_no' => ['type' => 'string', 'description' => 'Permanent address ward number.'],
+                        'permanent_village_bn' => ['type' => 'string', 'description' => 'Permanent village/area in Bangla.'],
+                        'permanent_village_en' => ['type' => 'string', 'description' => 'Permanent village/area in English.'],
+                        'permanent_postoffice_bn' => ['type' => 'string', 'description' => 'Permanent post office in Bangla.'],
+                        'permanent_upazila_bn' => ['type' => 'string', 'description' => 'Permanent upazila in Bangla.'],
+                        'permanent_district_bn' => ['type' => 'string', 'description' => 'Permanent district in Bangla.'],
+                        'extra_data' => ['type' => 'object', 'description' => 'Any certificate-specific extra fields as key-value pairs.'],
+                    ],
+                    'required' => ['certificate_type', 'union_code'],
+                ],
+            ],
+            [
+                'name' => 'check_application_status',
+                'description' => 'Check the current status of a certificate application by application_id (tracking number), sonod_number, or applicant identifier (NID/phone/name).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'application_id' => ['type' => 'string', 'description' => 'Application tracking ID.'],
+                        'sonod_number' => ['type' => 'string', 'description' => 'Issued certificate (Sonod) number.'],
+                        'identifier' => ['type' => 'string', 'description' => 'Fallback search term such as NID, phone, or applicant name.'],
+                        'certificate_type' => ['type' => 'string', 'description' => 'Optional certificate type slug.'],
+                        'union_id' => ['type' => 'integer', 'description' => 'Optional Union ID.'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'get_certificate_download_link',
+                'description' => 'Generate a time-limited, signed PDF download URL for an approved certificate. Present the returned download_url as a clickable link to the user.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'application_id' => ['type' => 'string', 'description' => 'Application tracking ID.'],
+                        'sonod_number' => ['type' => 'string', 'description' => 'Issued certificate (Sonod) number.'],
+                        'certificate_type' => ['type' => 'string', 'description' => 'Optional certificate type slug.'],
+                        'lang' => [
+                            'type' => 'string',
+                            'enum' => ['bangla', 'english'],
+                            'default' => 'bangla',
+                            'description' => 'Certificate language: "bangla" or "english".',
+                        ],
+                    ],
+                ],
+            ],
+        ];
+    }
+}
+
+if (!function_exists('mcpJsonRpcResult')) {
+    function mcpJsonRpcResult($id, $result): array
+    {
+        return [
+            'jsonrpc' => '2.0',
+            'id' => $id,
+            'result' => $result,
+        ];
+    }
+}
+
+if (!function_exists('mcpJsonRpcError')) {
+    function mcpJsonRpcError($id, int $code, string $message): array
+    {
+        return [
+            'jsonrpc' => '2.0',
+            'id' => $id,
+            'error' => [
+                'code' => $code,
+                'message' => $message,
+            ],
+        ];
+    }
+}
+
+if (!function_exists('handleMcpJsonRpcRequest')) {
+    /**
+     * Dispatch a decoded JSON-RPC 2.0 request for MCP.
+     *
+     * Returns ['httpStatus' => int, 'body' => array|null]
+     */
+    function handleMcpJsonRpcRequest(array $request, callable $toolExecutor): array
+    {
+        if (($request['jsonrpc'] ?? '') !== '2.0' || !isset($request['method']) || !is_string($request['method'])) {
+            return [
+                'httpStatus' => 400,
+                'body' => mcpJsonRpcError($request['id'] ?? null, -32600, 'Invalid Request'),
+            ];
+        }
+
+        $method = $request['method'];
+        $hasId = array_key_exists('id', $request);
+        $id = $request['id'] ?? null;
+        $params = is_array($request['params'] ?? null) ? $request['params'] : [];
+
+        // Notifications (no id) -> 202 Accepted with empty body per MCP Streamable HTTP
+        if (!$hasId || strpos($method, 'notifications/') === 0) {
+            return [
+                'httpStatus' => 202,
+                'body' => null,
+            ];
+        }
+
+        switch ($method) {
+            case 'initialize':
+                return [
+                    'httpStatus' => 200,
+                    'body' => mcpJsonRpcResult($id, [
+                        'protocolVersion' => '2025-03-26',
+                        'capabilities' => [
+                            'tools' => (object)[],
+                        ],
+                        'serverInfo' => [
+                            'name' => 'cashless-union-php-mcp',
+                            'version' => '1.0.0',
+                        ],
+                    ]),
+                ];
+
+            case 'ping':
+                return [
+                    'httpStatus' => 200,
+                    'body' => mcpJsonRpcResult($id, (object)[]),
+                ];
+
+            case 'tools/list':
+                return [
+                    'httpStatus' => 200,
+                    'body' => mcpJsonRpcResult($id, [
+                        'tools' => getMcpToolDefinitions(),
+                    ]),
+                ];
+
+            case 'tools/call':
+                $toolName = (string)($params['name'] ?? '');
+                $arguments = is_array($params['arguments'] ?? null) ? $params['arguments'] : [];
+
+                if ($toolName === '') {
+                    return [
+                        'httpStatus' => 200,
+                        'body' => mcpJsonRpcError($id, -32602, 'Invalid params: tool name is required.'),
+                    ];
+                }
+
+                try {
+                    $result = $toolExecutor($toolName, $arguments);
+                    return [
+                        'httpStatus' => 200,
+                        'body' => mcpJsonRpcResult($id, [
+                            'content' => [
+                                [
+                                    'type' => 'text',
+                                    'text' => json_encode($result, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT),
+                                ],
+                            ],
+                            'isError' => false,
+                        ]),
+                    ];
+                } catch (\Throwable $e) {
+                    return [
+                        'httpStatus' => 200,
+                        'body' => mcpJsonRpcResult($id, [
+                            'content' => [
+                                [
+                                    'type' => 'text',
+                                    'text' => 'Error: ' . $e->getMessage(),
+                                ],
+                            ],
+                            'isError' => true,
+                        ]),
+                    ];
+                }
+
+            default:
+                return [
+                    'httpStatus' => 200,
+                    'body' => mcpJsonRpcError($id, -32601, "Method not found: {$method}"),
+                ];
+        }
+    }
+}

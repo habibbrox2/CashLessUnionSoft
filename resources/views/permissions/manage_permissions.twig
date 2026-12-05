@@ -1,11 +1,10 @@
-{% extends "layout.twig" %}
+﻿{% extends "layout.twig" %}
 
 {% block title %}পারমিশন পরিচালনা{% endblock %}
 
 {% block header_title %}পারমিশন পরিচালনা - {{ currentUser.role_name|default('') }}{% endblock %}
 
 {% block content %}
-{% include 'components/sweetAlert.twig' %}
 {% include 'components/rbac_ui.twig' %}
 <div class="container-fluid py-4">
     <div class="row justify-content-center">

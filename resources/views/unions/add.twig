@@ -4,7 +4,6 @@
 {% block header_title %}{{ header_title|default('নতুন ইউনিয়ন যোগ করুন') }}{% endblock %}
 
 {% block content %}
-{% include 'components/sweetAlert.twig' %}
 
 <div class="container py-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
@@ -20,89 +19,156 @@
         </div>
     {% endif %}
 
-    <form method="post" id="unionForm">
+    <form method="post" id="unionForm" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="division_id" id="division_id" value="">
         <input type="hidden" name="district_id" id="district_id" value="">
         <input type="hidden" name="upazila_id" id="upazila_id" value="">
 
-        <div class="card shadow-sm border mb-4">
-            <div class="card-header bg-primary text-white">
-                <h5 class="mb-0"><i class="bi bi-geo-alt me-2"></i>ইউনিয়নের তথ্য</h5>
+        <div class="card shadow-sm border-0 rounded-4 overflow-hidden mb-4">
+            <div class="card-header bg-primary bg-gradient text-white py-3">
+                <h5 class="mb-0 fw-semibold"><i class="bi bi-geo-alt-fill me-2"></i>ইউনিয়নের মৌলিক তথ্য ও অবস্থান</h5>
             </div>
-            <div class="card-body">
+            <div class="card-body p-4">
                 <div class="row g-3">
                     <div class="col-md-6">
-                        <label class="form-label fw-semibold">ইউনিয়নের নাম (ইংরেজি) <span class="text-danger">*</span></label>
-                        <input type="text" name="union_name_en" class="form-control" required>
+                        <label for="union_name_en" class="form-label fw-semibold">ইউনিয়নের নাম (ইংরেজি) <span class="text-danger">*</span></label>
+                        <input type="text" id="union_name_en" name="union_name_en" class="form-control" placeholder="e.g. Dhamrai" required>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label fw-semibold">ইউনিয়নের নাম (বাংলা) <span class="text-danger">*</span></label>
-                        <input type="text" name="union_name_bn" class="form-control" required>
+                        <label for="union_name_bn" class="form-label fw-semibold">ইউনিয়নের নাম (বাংলা) <span class="text-danger">*</span></label>
+                        <input type="text" id="union_name_bn" name="union_name_bn" class="form-control" placeholder="যেমন: ধামরাই" required>
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label fw-semibold">বিভাগ (ইংরেজি) <span class="text-danger">*</span></label>
+                        <label for="union_code" class="form-label fw-semibold">ইউনিয়ন কোড <span class="text-danger">*</span></label>
+                        <input type="text" id="union_code" name="union_code" class="form-control" maxlength="7" placeholder="যেমন: 261411" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label for="ward_count" class="form-label fw-semibold">ওয়ার্ড সংখ্যা</label>
+                        <input type="number" id="ward_count" name="ward_count" class="form-control" value="9" min="1" max="50">
+                    </div>
+                    <div class="col-md-2">
+                        <label for="established_year" class="form-label fw-semibold">স্থাপিত সাল</label>
+                        <input type="text" id="established_year" name="established_year" class="form-control" maxlength="10" placeholder="যেমন: ১৯৭২">
+                    </div>
+                    <div class="col-md-2">
+                        <label for="is_active" class="form-label fw-semibold">অবস্থা</label>
+                        <select id="is_active" name="is_active" class="form-select">
+                            <option value="1" selected>সক্রিয় (Active)</option>
+                            <option value="0">নিষ্ক্রিয় (Inactive)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="division_en" class="form-label fw-semibold">বিভাগ (ইংরেজি) <span class="text-danger">*</span></label>
                         <select id="division_en" name="division_name_en" class="form-select" required>
-                            <option value="">Select</option>
+                            <option value="">নির্বাচন করুন</option>
                         </select>
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-semibold">বিভাগ (বাংলা)</label>
-                        <input type="text" id="division_name_bn" name="division_name_bn" class="form-control" readonly>
+                    <div class="col-md-6">
+                        <label for="division_name_bn" class="form-label fw-semibold">বিভাগ (বাংলা)</label>
+                        <input type="text" id="division_name_bn" name="division_name_bn" class="form-control bg-light" readonly>
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-semibold">ওয়ার্ড সংখ্যা</label>
-                        <input type="number" name="ward_count" class="form-control" value="9" min="1">
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-semibold">জেলা (ইংরেজি) <span class="text-danger">*</span></label>
+                    <div class="col-md-6">
+                        <label for="district_en" class="form-label fw-semibold">জেলা (ইংরেজি) <span class="text-danger">*</span></label>
                         <select id="district_en" name="district_name_en" class="form-select" required>
-                            <option value="">Select</option>
+                            <option value="">নির্বাচন করুন</option>
                         </select>
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-semibold">জেলা (বাংলা)</label>
-                        <input type="text" id="district_name_bn" name="district_name_bn" class="form-control" readonly>
+                    <div class="col-md-6">
+                        <label for="district_name_bn" class="form-label fw-semibold">জেলা (বাংলা)</label>
+                        <input type="text" id="district_name_bn" name="district_name_bn" class="form-control bg-light" readonly>
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-semibold">ইউনিয়ন কোড</label>
-                        <input type="text" name="union_code" class="form-control" maxlength="7">
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-semibold">উপজেলা (ইংরেজি) <span class="text-danger">*</span></label>
+                    <div class="col-md-6">
+                        <label for="upazila_en" class="form-label fw-semibold">উপজেলা (ইংরেজি) <span class="text-danger">*</span></label>
                         <select id="upazila_en" name="upazila_name_en" class="form-select" required>
-                            <option value="">Select</option>
+                            <option value="">নির্বাচন করুন</option>
                         </select>
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-semibold">উপজেলা (বাংলা)</label>
-                        <input type="text" id="upazila_name_bn" name="upazila_name_bn" class="form-control" readonly>
+                    <div class="col-md-6">
+                        <label for="upazila_name_bn" class="form-label fw-semibold">উপজেলা (বাংলা)</label>
+                        <input type="text" id="upazila_name_bn" name="upazila_name_bn" class="form-control bg-light" readonly>
                     </div>
                 </div>
             </div>
         </div>
 
-        <div class="card shadow-sm border mb-4">
-            <div class="card-header bg-primary text-white">
-                <h5 class="mb-0"><i class="bi bi-telephone me-2"></i>যোগাযোগের তথ্য</h5>
+        <div class="card shadow-sm border-0 rounded-4 overflow-hidden mb-4">
+            <div class="card-header bg-primary bg-gradient text-white py-3">
+                <h5 class="mb-0 fw-semibold"><i class="bi bi-telephone-fill me-2"></i>যোগাযোগ, ঠিকানা ও মানচিত্র</h5>
             </div>
-            <div class="card-body">
+            <div class="card-body p-4">
                 <div class="row g-3">
                     <div class="col-md-4">
-                        <label class="form-label fw-semibold">ইমেইল</label>
-                        <input type="email" name="email" class="form-control">
+                        <label for="email" class="form-label fw-semibold">ইমেইল</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-light"><i class="bi bi-envelope"></i></span>
+                            <input type="email" id="email" name="email" class="form-control" placeholder="union@example.com">
+                        </div>
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label fw-semibold">মোবাইল</label>
-                        <input type="text" name="phone" class="form-control">
+                        <label for="phone" class="form-label fw-semibold">মোবাইল</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-light"><i class="bi bi-telephone"></i></span>
+                            <input type="text" id="phone" name="phone" class="form-control" placeholder="017XXXXXXXX">
+                        </div>
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label fw-semibold">ওয়েবসাইট</label>
-                        <input type="url" name="website" class="form-control">
+                        <label for="website" class="form-label fw-semibold">ওয়েবসাইট</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-light"><i class="bi bi-globe2"></i></span>
+                            <input type="url" id="website" name="website" class="form-control" placeholder="https://example.gov.bd">
+                        </div>
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-semibold">পোস্ট কোড</label>
-                        <input type="text" name="postcode" class="form-control">
+                    <div class="col-md-3">
+                        <label for="postcode" class="form-label fw-semibold">পোস্ট কোড</label>
+                        <input type="text" id="postcode" name="postcode" class="form-control" placeholder="যেমন: ১৩৫০">
+                    </div>
+                    <div class="col-md-3">
+                        <label for="latitude" class="form-label fw-semibold">অক্ষাংশ (Latitude)</label>
+                        <input type="number" step="0.000001" min="-90" max="90" id="latitude" name="latitude" class="form-control" placeholder="23.914500">
+                    </div>
+                    <div class="col-md-3">
+                        <label for="longitude" class="form-label fw-semibold">দ্রাঘিমাংশ (Longitude)</label>
+                        <input type="number" step="0.000001" min="-180" max="180" id="longitude" name="longitude" class="form-control" placeholder="90.214500">
+                    </div>
+                    <div class="col-md-3 d-flex align-items-end">
+                        <a id="mapPreviewLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-outline-info w-100 disabled">
+                            <i class="bi bi-map me-1"></i> ম্যাপে দেখুন
+                        </a>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="address_bn" class="form-label fw-semibold">অফিসের ঠিকানা (বাংলা)</label>
+                        <input type="text" id="address_bn" name="address_bn" class="form-control" placeholder="ইউনিয়ন পরিষদ কার্যালয়ের পূর্ণ ঠিকানা">
+                    </div>
+                    <div class="col-md-6">
+                        <label for="address_en" class="form-label fw-semibold">Office Address (English)</label>
+                        <input type="text" id="address_en" name="address_en" class="form-control" placeholder="Full Union Parishad office address">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm border-0 rounded-4 overflow-hidden mb-4">
+            <div class="card-header bg-primary bg-gradient text-white py-3">
+                <h5 class="mb-0 fw-semibold"><i class="bi bi-image-fill me-2"></i>লোগো, সিল ও মন্তব্য</h5>
+            </div>
+            <div class="card-body p-4">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label for="union_logo_file" class="form-label fw-semibold">ইউনিয়ন লোগো আপলোড</label>
+                        <input type="file" id="union_logo_file" name="union_logo" class="form-control" accept="image/png,image/jpeg,image/gif,image/webp">
+                        <input type="text" id="logo_url" name="logo_url" class="form-control form-control-sm mt-2" placeholder="অথবা লোগো URL লিখুন (ঐচ্ছিক)">
+                        <img id="union_logo_preview" src="" alt="ইউনিয়ন লোগো প্রিভিউ" class="img-thumbnail mt-2 d-none" style="max-height:90px;">
+                    </div>
+                    <div class="col-md-6">
+                        <label for="union_stamp_file" class="form-label fw-semibold">স্ট্যাম্প / সিল লোগো আপলোড</label>
+                        <input type="file" id="union_stamp_file" name="union_stamp_logo" class="form-control" accept="image/png,image/jpeg,image/gif,image/webp">
+                        <input type="text" id="stamp_logo_url" name="stamp_logo_url" class="form-control form-control-sm mt-2" placeholder="অথবা সিল লোগো URL লিখুন (ঐচ্ছিক)">
+                        <img id="union_stamp_preview" src="" alt="স্ট্যাম্প লোগো প্রিভিউ" class="img-thumbnail mt-2 d-none" style="max-height:90px;">
+                    </div>
+                    <div class="col-12">
+                        <label for="remarks" class="form-label fw-semibold">মন্তব্য / নোট (Remarks)</label>
+                        <textarea id="remarks" name="remarks" class="form-control" rows="3" placeholder="ইউনিয়ন সম্পর্কিত অতিরিক্ত কোনো তথ্য বা মন্তব্য..."></textarea>
                     </div>
                 </div>
             </div>
@@ -122,6 +188,41 @@
 {% block scripts %}
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    // Live preview for logo/stamp & map link
+    function bindImagePreview(inputId, previewId) {
+        var inp = document.getElementById(inputId);
+        var prev = document.getElementById(previewId);
+        if (!inp || !prev) return;
+        inp.addEventListener('change', function () {
+            var file = this.files && this.files[0];
+            if (!file) return;
+            var reader = new FileReader();
+            reader.onload = function (e) {
+                prev.src = e.target.result;
+                prev.classList.remove('d-none');
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+    bindImagePreview('union_logo_file', 'union_logo_preview');
+    bindImagePreview('union_stamp_file', 'union_stamp_preview');
+
+    function updateMapPreview() {
+        var lat = document.getElementById('latitude')?.value.trim();
+        var lng = document.getElementById('longitude')?.value.trim();
+        var link = document.getElementById('mapPreviewLink');
+        if (!link) return;
+        if (lat && lng) {
+            link.href = 'https://www.google.com/maps?q=' + encodeURIComponent(lat + ',' + lng);
+            link.classList.remove('disabled');
+        } else {
+            link.href = '#';
+            link.classList.add('disabled');
+        }
+    }
+    document.getElementById('latitude')?.addEventListener('input', updateMapPreview);
+    document.getElementById('longitude')?.addEventListener('input', updateMapPreview);
+
     // AJAX form submission with spinner
     var unionForm = document.getElementById('unionForm');
     if (unionForm) {

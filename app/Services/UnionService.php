@@ -27,10 +27,12 @@ class UnionService
                 upazila_name_en, upazila_name_bn,
                 district_name_en, district_name_bn,
                 division_name_en, division_name_bn,
-                ward_count,
+                ward_count, established_year,
                 email, phone, website, postcode,
+                address_bn, address_en,
                 logo_url, stamp_logo_url, latitude, longitude,
-                is_active, remarks            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                is_active, remarks
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ");
 
 
@@ -51,10 +53,13 @@ class UnionService
         $divisionNameEn = sanitize_input($data['division_name_en']);
         $divisionNameBn = sanitize_input($data['division_name_bn']);
         $wardCount      = (int) ($data['ward_count'] ?? 9);
+        $establishedYear = sanitize_input($data['established_year'] ?? '');
         $email          = sanitize_input($data['email'] ?? '');
         $phone          = sanitize_input($data['phone'] ?? '');
         $website        = sanitize_input($data['website'] ?? '');
         $postcode       = sanitize_input($data['postcode'] ?? '');
+        $addressBn      = sanitize_input($data['address_bn'] ?? '');
+        $addressEn      = sanitize_input($data['address_en'] ?? '');
         $logoUrl        = sanitize_input($data['logo_url'] ?? '');
         $stampLogoUrl   = sanitize_input($data['stamp_logo_url'] ?? '');
         $latitude       = isset($data['latitude']) && $data['latitude'] !== ''
@@ -63,11 +68,11 @@ class UnionService
         $longitude      = isset($data['longitude']) && $data['longitude'] !== ''
             ? (float) $data['longitude']
             : null;
-        $isActive       = isset($data['is_active']) ? 1 : 0;
+        $isActive       = isset($data['is_active']) ? ((int)$data['is_active'] ? 1 : 0) : 1;
         $remarks        = sanitize_input($data['remarks'] ?? '');
 
         $stmt->bind_param(
-            "siiissssssssissssssddis",
+            "siiissssssssisssssssssddis",
             $unionCode,
             $divisionId,
             $districtId,
@@ -81,10 +86,13 @@ class UnionService
             $divisionNameEn,
             $divisionNameBn,
             $wardCount,
+            $establishedYear,
             $email,
             $phone,
             $website,
             $postcode,
+            $addressBn,
+            $addressEn,
             $logoUrl,
             $stampLogoUrl,
             $latitude,
@@ -94,10 +102,12 @@ class UnionService
         );
 
         $success = $stmt->execute();
+        $insertId = $success ? (int)$stmt->insert_id : 0;
         $stmt->close();
 
         return [
             'success' => $success,
+            'insert_id' => $insertId,
             'message' => $success ? 'Union created successfully' : 'Failed to create union'
         ];
     }
@@ -114,8 +124,9 @@ class UnionService
                 upazila_name_en=?, upazila_name_bn=?,
                 district_name_en=?, district_name_bn=?,
                 division_name_en=?, division_name_bn=?,
-                ward_count=?,
+                ward_count=?, established_year=?,
                 email=?, phone=?, website=?, postcode=?,
+                address_bn=?, address_en=?,
                 logo_url=?, stamp_logo_url=?, latitude=?, longitude=?,
                 is_active=?, remarks=?
             WHERE union_id=?
@@ -138,10 +149,13 @@ class UnionService
         $divisionNameEn = sanitize_input($data['division_name_en'] ?? '');
         $divisionNameBn = sanitize_input($data['division_name_bn'] ?? '');
         $wardCount      = (int) ($data['ward_count'] ?? 9);
+        $establishedYear = sanitize_input($data['established_year'] ?? '');
         $email          = sanitize_input($data['email'] ?? '');
         $phone          = sanitize_input($data['phone'] ?? '');
         $website        = sanitize_input($data['website'] ?? '');
         $postcode       = sanitize_input($data['postcode'] ?? '');
+        $addressBn      = sanitize_input($data['address_bn'] ?? '');
+        $addressEn      = sanitize_input($data['address_en'] ?? '');
         $logoUrl        = sanitize_input($data['logo_url'] ?? '');
         $stampLogoUrl   = sanitize_input($data['stamp_logo_url'] ?? '');
         $latitude       = isset($data['latitude']) && $data['latitude'] !== ''
@@ -150,12 +164,12 @@ class UnionService
         $longitude      = isset($data['longitude']) && $data['longitude'] !== ''
             ? (float) $data['longitude']
             : null;
-        $isActive       = isset($data['is_active']) ? 1 : 0;
+        $isActive       = isset($data['is_active']) ? ((int)$data['is_active'] ? 1 : 0) : 1;
         $remarks        = sanitize_input($data['remarks'] ?? '');
         $unionId        = (int) $id;
 
         $stmt->bind_param(
-            "siiissssssssissssssddisi",
+            "siiissssssssisssssssssddisi",
             $unionCode,
             $divisionId,
             $districtId,
@@ -169,10 +183,13 @@ class UnionService
             $divisionNameEn,
             $divisionNameBn,
             $wardCount,
+            $establishedYear,
             $email,
             $phone,
             $website,
             $postcode,
+            $addressBn,
+            $addressEn,
             $logoUrl,
             $stampLogoUrl,
             $latitude,
@@ -222,6 +239,19 @@ class UnionService
         $errors = [];
         if (empty($data['union_name_en'])) $errors[] = 'Union name (EN) required';
         if (empty($data['union_code']))    $errors[] = 'Union code required';
+        if (!empty($data['email']) && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
+            $errors[] = 'Invalid email address';
+        }
+        if (isset($data['latitude']) && $data['latitude'] !== '') {
+            if (!is_numeric($data['latitude']) || (float)$data['latitude'] < -90 || (float)$data['latitude'] > 90) {
+                $errors[] = 'Latitude must be between -90 and 90';
+            }
+        }
+        if (isset($data['longitude']) && $data['longitude'] !== '') {
+            if (!is_numeric($data['longitude']) || (float)$data['longitude'] < -180 || (float)$data['longitude'] > 180) {
+                $errors[] = 'Longitude must be between -180 and 180';
+            }
+        }
         return $errors;
     }
 

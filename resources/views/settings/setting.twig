@@ -1,10 +1,9 @@
-{% extends "layout.twig" %}
+﻿{% extends "layout.twig" %}
 
 {% block title %}সেটিংস{% endblock %}
 {% block header_title %}Settings{% endblock %}
 
 {% block content %}
-{% include 'components/sweetAlert.twig' %}
 {% if not is_logged_in %}
     {% set redirect = "<script>window.location.href='/#';</script>" %}
     {{ redirect|raw }}

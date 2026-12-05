@@ -21,11 +21,15 @@ $chatService = new ChatService($chatModel);
 $pushService = new PushService($chatModel);
 
 // ================================================================
-// AUTO DATABASE MIGRATION — creates tables if they don't exist
+// AUTO DATABASE MIGRATION — runs once per installation (cached flag)
 // ================================================================
-$chatService->autoMigrate();
-$chatService->incrementalMigrate();
-$chatService->seedCannedResponses();
+$chatMigratedFlag = (defined('CACHE_DIR') ? CACHE_DIR : __DIR__ . '/../../../storage/cache') . '/chat_migrated.flag';
+if (!file_exists($chatMigratedFlag)) {
+    $chatService->autoMigrate();
+    $chatService->incrementalMigrate();
+    $chatService->seedCannedResponses();
+    @file_put_contents($chatMigratedFlag, date('c'));
+}
 
 
 /**

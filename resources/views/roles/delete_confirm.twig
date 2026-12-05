@@ -1,10 +1,9 @@
-{% extends 'layout.twig' %}
+﻿{% extends 'layout.twig' %}
 
 {% block title %}ভূমিকা মুছুন - নিশ্চিতকরণ{% endblock %}
 {% block header_title %}{{ header_title|default('ভূমিকা মুছুন') }}{% endblock %}
 
 {% block content %}
-{% include 'components/sweetAlert.twig' %}
 {% include 'components/rbac_ui.twig' %}
 <div class="container-fluid py-4">
     <div class="rbac-header">

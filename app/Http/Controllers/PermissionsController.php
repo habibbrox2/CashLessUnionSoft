@@ -112,6 +112,7 @@ $router->post('/manage-permissions', function () use ($mysqli, $twig, $requireSu
     $auth = new AuthManager($mysqli);
     $user = $auth->getUserData(false);
     $authService->ensureCan('manage_permissions', 'permissions');
+    $authService->ensureRoleLevel(ROLE_LEVEL_SUPERADMIN);
     
     // CSRF handled by middleware; removed inline verification
     $rm = new RolesManager($mysqli);
@@ -515,10 +516,11 @@ $router->get('/api/check-permission', function() use ($mysqli, $authService) {
             'is_superadmin' => false
         ]);
     } catch (Exception $e) {
+        error_log('Permission check error: ' . $e->getMessage());
         http_response_code(500);
         echo json_encode([
             'success' => false,
-            'error' => 'Server error: ' . $e->getMessage(),
+            'error' => 'সার্ভার ত্রুটি ঘটেছে।',
             'has_permission' => false
         ]);
     }
@@ -651,23 +653,6 @@ $router->post('/permissions/assign/{roleId}', function ($roleId) use ($mysqli, $
     echo json_encode(['success' => true, 'message' => 'Permissions saved successfully']);
     exit;
 });
-/**
- * GET /api/roles/{id}/permissions
- * Get permissions assigned to a role (JSON)
- */
-$router->get('/api/roles/{id}/permissions', function($id) use ($mysqli, $requireSuperadmin, $authService) {
-    header('Content-Type: application/json');
-    $authService->ensureCan('manage_permissions', 'permissions');
-    
-    $rm = new RolesManager($mysqli);
-    $perms = $rm->getPermissionsByRole((int)$id);
-    
-    echo json_encode([
-        'success' => true,
-        'permissions' => $perms,
-        'count' => count($perms)
-    ]);
-});
 
 /**
  * POST /api/roles/{id}/permissions/save
@@ -676,6 +661,7 @@ $router->get('/api/roles/{id}/permissions', function($id) use ($mysqli, $require
 $router->post('/api/roles/{id}/permissions/save', function($id) use ($mysqli, $requireSuperadmin, $authService) {
     header('Content-Type: application/json');
     $authService->ensureCan('manage_permissions', 'permissions');
+    $authService->ensureRoleLevel(ROLE_LEVEL_SUPERADMIN);
     
     $roleId = (int)$id;
     $rm = new RolesManager($mysqli);
@@ -772,6 +758,7 @@ $router->post('/permissions/revoke/{roleId}/{permissionId}', function($roleId, $
 $router->post('/api/permissions/{roleId}/revoke/{permissionId}', function($roleId, $permissionId) use ($mysqli, $authService) {
     header('Content-Type: application/json');
     $authService->ensureCan('manage_permissions');
+    $authService->ensureRoleLevel(ROLE_LEVEL_SUPERADMIN);
     
     $roleId = (int)$roleId;
     $permissionId = (int)$permissionId;

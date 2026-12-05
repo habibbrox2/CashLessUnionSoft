@@ -1,10 +1,9 @@
-{# /birth/form.twig  #}
+﻿{# /birth/form.twig  #}
 {% extends "layout.twig" %}
 
 {% block title %} জন্ম নিবন্ধন{% endblock %}
 
 {% block content %}
-{% include 'components/sweetAlert.twig' %}
 <div class="container my-5">
     <h1 class="mb-4 text-center">{{ header_title ?? (birth.id ? 'জন্ম নিবন্ধন (সম্পাদনা)' : 'নতুন জন্ম নিবন্ধন') }}</h1>
 

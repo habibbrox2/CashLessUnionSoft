@@ -226,18 +226,12 @@ $router->get('/applications/{certificate_type}/view/{application_id}', function(
 });
 
 // ================================================================
-// REJECT APPLICATION (GET)
+// REJECT APPLICATION (GET disabled — use POST)
 // ================================================================
-$router->get('/applications/{certificate_type}/reject/{application_id}', function($certificate_type = null, $application_id = null) use ($auth, $appService, $authService) {
+$router->get('/applications/{certificate_type}/reject/{application_id}', function() use ($authService) {
     $authService->ensureCan('manage_applications', 'applications');
-
-    $user = $auth->getUserData(false);
-    $union_id = $user['union_id'] ?? null;
-
-    $result = $appService->rejectApplication($application_id, 'পুনঃবিবেচনার জন্য প্রত্যাখ্যাত', $union_id, $certificate_type);
-    if ($result['status'] !== 'success') {
-        renderError(500, $result['message']);
-    }
+    http_response_code(405);
+    renderError(405, 'Method Not Allowed: Use POST to reject an application.');
 });
 
 // ================================================================
@@ -274,9 +268,18 @@ $router->get('/applications/of/{applicant_id}', function($applicant_id) use ($tw
     $page = isset($_GET['page']) ? max(1, intval($_GET['page'])) : 1;
     $limit = 10;
     $user = $auth->getUserData(false);
+    $isSuperAdmin = ((int)($user['role_id'] ?? 0) === 1);
     $union_id = $user['union_id'] ?? null;
+    if (!$isSuperAdmin && $union_id === null) {
+        renderError(403, 'আপনার পর্যাপ্ত অনুমতি নেই।');
+    }
 
-    $appData = $appManager->getApplicationsByApplicantId($applicant_id, ($page - 1) * $limit, $limit);
+    $appData = $appManager->getApplicationsByApplicantId(
+        $applicant_id,
+        ($page - 1) * $limit,
+        $limit,
+        $isSuperAdmin ? null : (int)$union_id
+    );
 
     echo $twig->render('applications/appListByapplicant.twig', [
         'title' => 'আবেদন তালিকা',
@@ -361,7 +364,8 @@ $router->post('/applications/{certificate_type}/fetch_all', function($certificat
 // ================================================================
 // POST : FETCH EXISTING APPLICATION
 // ================================================================
-$router->post('/applications/{certificate_type}/fetch_existing', function($certificate_type = null) use ($auth, $appService) {
+$router->post('/applications/{certificate_type}/fetch_existing', function($certificate_type = null) use ($auth, $authService, $appService) {
+    $authService->ensureCan('manage_applications', 'applications');
     header('Content-Type: application/json; charset=utf-8');
 
     $application_id = sanitize_input($_POST['application_id'] ?? $_POST['id'] ?? '');
@@ -372,7 +376,12 @@ $router->post('/applications/{certificate_type}/fetch_existing', function($certi
 
     $user = $auth->getUserData(false);
     $union_id = $user['union_id'] ?? null;
-    $isSuperAdmin = (isset($user['role_id']) && $user['role_id'] <= 1);
+    $isSuperAdmin = ((int)($user['role_id'] ?? 0) === 1);
+    if (!$isSuperAdmin && $union_id === null) {
+        http_response_code(403);
+        echo json_encode(['status' => 'error', 'message' => 'আপনার পর্যাপ্ত অনুমতি নেই।']);
+        return;
+    }
 
     $data = $appService->fetchExistingApplication($application_id, $union_id, $isSuperAdmin);
     if (!$data) {
@@ -438,7 +447,8 @@ $router->post('/applications/{certificate_type}/fix_sonod_status', function($cer
 // ================================================================
 // POST : API APPLICANT LOOKUP
 // ================================================================
-$router->post('/api/applications/{certificate_type}/applicant', function($certificateType = null) use ($mysqli, $appManager, $auth, $twig) {
+$router->post('/api/applications/{certificate_type}/applicant', function($certificateType = null) use ($mysqli, $appManager, $auth, $authService, $twig) {
+    $authService->ensureCan('manage_applications', 'applications');
     header('Content-Type: application/json');
 
     $applicant_id = sanitize_input($_POST['applicant_id'] ?? '');
@@ -447,10 +457,14 @@ $router->post('/api/applications/{certificate_type}/applicant', function($certif
         exit;
     }
 
+    $user = $auth->getUserData(false);
+    $isSuperAdmin = ((int)($user['role_id'] ?? 0) === 1);
+    $union_id = $user['union_id'] ?? null;
+
     $certificate_type = $twig->getGlobals()['certificate_type'] ?? $certificateType;
     $application = $appManager->getLatestApplicationByApplicantId((int)$applicant_id);
 
-    if (!$application) {
+    if (!$application || (!$isSuperAdmin && ($union_id === null || (int)($application['union_id'] ?? 0) !== (int)$union_id))) {
         echo json_encode(['success' => false, 'message' => 'No data found for this applicant.']);
         exit;
     }
@@ -804,9 +818,14 @@ $router->post('/applications/{certificate_type}/apply', function($certificate_ty
 // EDIT ROUTES
 // ================================================================
 
-$router->get('/applications/{certificate_type}/edit/{application_id}', function($certificate_type = null, $application_id = null) use ($appmanager, $applicationService, $twig, $auth, $mysqli) {
+$router->get('/applications/{certificate_type}/edit/{application_id}', function($certificate_type = null, $application_id = null) use ($appmanager, $applicationService, $twig, $auth, $authService, $mysqli) {
+    $authService->ensureCan('manage_applications', 'applications');
     $user = $auth->getUserData(false);
-    $union_id = $user['union_id'] ?? null;
+    $isSuperAdmin = ((int)($user['role_id'] ?? 0) === 1);
+    $union_id = $isSuperAdmin ? null : ($user['union_id'] ?? null);
+    if (!$isSuperAdmin && $union_id === null) {
+        renderError(403, 'আপনার পর্যাপ্ত অনুমতি নেই।');
+    }
 
     $application = $appmanager->getApplicationByApplicationId($application_id, $union_id);
     if (!$application) {
@@ -848,7 +867,8 @@ $router->get('/applications/{certificate_type}/edit/{application_id}', function(
     ]);
 });
 
-$router->post('/applications/{certificate_type}/edit/{application_id}', function($certificate_type = null, $application_id = null) use ($applicationService) {
+$router->post('/applications/{certificate_type}/edit/{application_id}', function($certificate_type = null, $application_id = null) use ($applicationService, $authService) {
+    $authService->ensureCan('manage_applications', 'applications');
     header('Content-Type: application/json; charset=utf-8');
 
     if (!$application_id) {
