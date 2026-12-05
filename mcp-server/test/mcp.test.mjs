@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
@@ -23,7 +23,7 @@ function startMockPhpBackend(expectedToken) {
           res.end(JSON.stringify({
             status: 'success',
             message: 'OK',
-            data: { count: 1, types: [{ certificate_type: 'nagorik', name_bn: 'নাগরিক সনদ' }] },
+            data: { count: 1, types: [{ certificate_type: 'nagorik', name_bn: 'à¦¨à¦¾à¦—à¦°à¦¿à¦• à¦¸à¦¨à¦¦' }] },
           }));
           return;
         }
@@ -132,7 +132,7 @@ test('UnionApiClient communicates with /api/mcp/* endpoints', async () => {
 
     const apply = await client.request('/api/mcp/applications/nagorik/apply', {
       method: 'POST',
-      body: { union_code: 'U001', name_bn: 'করিম' },
+      body: { union_code: 'U001', name_bn: 'à¦•à¦°à¦¿à¦®' },
     });
     assert.equal(apply.data.application_id, 'TRK-1001');
 
@@ -148,6 +148,27 @@ test('UnionApiClient communicates with /api/mcp/* endpoints', async () => {
   } finally {
     server.close();
   }
+});
+
+
+test('Remote MCP HTTP server refuses to start without a strong auth token', async () => {
+  await assert.rejects(
+    () => startMcpHttpProcess(3200, {
+      UNION_API_BASE_URL: 'http://127.0.0.1:9999',
+      MCP_API_TOKEN: 'dummy-php-token',
+      MCP_SERVER_AUTH_TOKEN: '',
+    }),
+    /MCP_SERVER_AUTH_TOKEN is required for HTTP mode/,
+  );
+
+  await assert.rejects(
+    () => startMcpHttpProcess(3201, {
+      UNION_API_BASE_URL: 'http://127.0.0.1:9999',
+      MCP_API_TOKEN: 'dummy-php-token',
+      MCP_SERVER_AUTH_TOKEN: 'too-short',
+    }),
+    /MCP_SERVER_AUTH_TOKEN is required for HTTP mode/,
+  );
 });
 
 test('Remote MCP HTTP server enforces auth and exposes all 4 tools', async () => {
@@ -281,3 +302,4 @@ test('HTTP server fails closed when MCP_SERVER_AUTH_TOKEN is whitespace-only', a
   assert.notEqual(result.code, 0);
   assert.match(result.stderr, /MCP_SERVER_AUTH_TOKEN is required/);
 });
+

@@ -1,4 +1,4 @@
-import 'dotenv/config';
+﻿import 'dotenv/config';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import express, { Request, Response, NextFunction } from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -55,13 +55,10 @@ function authMiddleware(req: Request, res: Response, next: NextFunction): void {
 }
 
 function assertStrongMcpServerAuthToken(): void {
-  if (!MCP_SERVER_AUTH_TOKEN) {
-    throw new Error(
-      `MCP_SERVER_AUTH_TOKEN is required for HTTP mode and must be at least ${MIN_MCP_SERVER_AUTH_TOKEN_LENGTH} characters.`
-    );
-  }
   if (MCP_SERVER_AUTH_TOKEN.length < MIN_MCP_SERVER_AUTH_TOKEN_LENGTH) {
-    throw new Error(`MCP_SERVER_AUTH_TOKEN must be at least ${MIN_MCP_SERVER_AUTH_TOKEN_LENGTH} characters.`);
+    throw new Error(
+      `MCP_SERVER_AUTH_TOKEN is required for HTTP mode and must contain at least ${MIN_MCP_SERVER_AUTH_TOKEN_LENGTH} characters.`
+    );
   }
 }
 
