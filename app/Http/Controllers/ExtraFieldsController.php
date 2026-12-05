@@ -44,7 +44,8 @@ $router->any('/api/extra-fields', function() use ($extraFieldsService) {
 // ================================================================
 // POST : Save/update fields
 // ================================================================
-$router->post('/api/extra-fields', function() use ($extraFieldsService) {
+$router->post('/api/extra-fields', function() use ($extraFieldsService, $authService) {
+    $authService->ensureCan('manage_settings');
     $input = json_decode(file_get_contents('php://input'), true) ?? [];
     $certificate_type = sanitize_input($input['certificate_type'] ?? '');
     $fields = $input['fields'] ?? [];

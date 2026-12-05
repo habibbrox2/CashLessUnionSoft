@@ -1,10 +1,9 @@
-{% extends "layout.twig" %}
+﻿{% extends "layout.twig" %}
 
 {% block title %}{{ 'মাই প্রোফাইল' }} - {{ profileData.username }}{% endblock %}
 {% block header_title %}{{ header_title|default('প্রোফাইল দেখুন') }}{% endblock %}
 
 {% block content %}
-{% include 'components/sweetAlert.twig' %}
 
 {% if not is_logged_in %}
 <script>window.location.href='/login';</script>

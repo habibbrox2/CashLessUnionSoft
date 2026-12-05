@@ -8,7 +8,6 @@
 
 {% block content %}
 
-{% include 'components/sweetAlert.twig' %}
 {% include 'components/application_details_modal.twig' %}
 {% include 'components/preview_modal.twig' %}
 <div class="container my-5 px-4">
@@ -26,7 +25,7 @@
             <div class="col-md-10">
                 <div class="input-group">
                     <span class="input-group-text bg-light"><i class="bi bi-search text-secondary"></i></span>
-                    <input type="text" id="applicant_id_search" class="form-control input-enhanced" placeholder="আবেদনকারীর আইডি লিখুন...">
+                    <input type="text" id="applicant_id_search" class="form-control input-enhanced" placeholder="আবেদনকারীর আইডি লিখুন..." aria-label="আবেদনকারীর আইডি">
                 </div>
             </div>
             <div class="col-md-2 d-grid">
@@ -71,7 +70,7 @@
             <div class="col-md-5">
                 <div class="input-group">
                     <span class="input-group-text bg-light"><i class="bi bi-search text-secondary"></i></span>
-                    <input type="text" id="liveSearch" class="form-control input-enhanced" placeholder="{% if url_path == 'trade' %}ব্যবসার নাম/ধরন, মালিকের নাম বা সনদ নং দিন...{% else %}নাম বা সনদ/পরিচয়পত্র নং দিন...{% endif %}">
+                    <input type="text" id="liveSearch" class="form-control input-enhanced" aria-label="আবেদন খুঁজুন" placeholder="{% if url_path == 'trade' %}ব্যবসার নাম/ধরন, মালিকের নাম বা সনদ নং দিন...{% else %}নাম বা সনদ/পরিচয়পত্র নং দিন...{% endif %}">
                     <button type="button" id="clearSearch" class="btn btn-outline-secondary" style="display:none;" title="সার্চ মুছুন" aria-label="সার্চ মুছুন">
                         <i class="bi bi-x-lg"></i>
                     </button>
@@ -553,11 +552,14 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 
-    document.getElementById('unionFilter').addEventListener('change', function () {
-        currentUnion = this.value;
-        currentPage = 1;
-        fetchApplications(currentPage, currentSearch, currentSortBy, currentSortOrder, recordsPerPage, currentUnion, currentStatus);
-    });
+    const unionFilter = document.getElementById('unionFilter');
+    if (unionFilter) {
+        unionFilter.addEventListener('change', function () {
+            currentUnion = this.value;
+            currentPage = 1;
+            fetchApplications(currentPage, currentSearch, currentSortBy, currentSortOrder, recordsPerPage, currentUnion, currentStatus);
+        });
+    }
 
     document.getElementById('statusFilter').addEventListener('change', function () {
         currentStatus = this.value;

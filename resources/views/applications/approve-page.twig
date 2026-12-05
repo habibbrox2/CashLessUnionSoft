@@ -1,4 +1,4 @@
-{# Approve Page.twig (Refactored for display only) #}
+﻿{# Approve Page.twig (Refactored for display only) #}
 {% extends "layout.twig" %}
 
 {% block title %}  {{ title }}{% endblock %}
@@ -6,7 +6,6 @@
 {% block header_title %} {{ header_title }}{% endblock %}
 
 {% block content %}
-{% include 'components/sweetAlert.twig' %}
 {% include 'components/preview_modal.twig' %}
 <link rel="stylesheet" href="/assets/css/forms.css?t={{ "now"|date("Hiss") }}">
 

@@ -65,7 +65,7 @@ class AuthService
      */
     public function ensureCan(string $permission, ?string $module = null): void
     {
-        $userId = $_SESSION['user_id'] ?? null;
+        $userId = $this->getCurrentUserId();
         if (!$userId) {
             $currentUrl = $_SERVER['REQUEST_URI'];
             $isAjax = (
@@ -123,7 +123,7 @@ class AuthService
      */
     public function ensureRoleLevel(int $minLevel, ?string $errorMessage = null): void
     {
-        $userId = $_SESSION['user_id'] ?? null;
+        $userId = $this->getCurrentUserId();
         if (!$userId) {
             http_response_code(401);
             if (function_exists('renderError')) renderError(401, 'আপনি লগইন করেননি।');
@@ -171,7 +171,7 @@ class AuthService
      */
     public function ensureAdminOrCan(string $permission): void
     {
-        $userId = $_SESSION['user_id'] ?? null;
+        $userId = $this->getCurrentUserId();
         if (!$userId) {
             renderError(403, 'Unauthorized access!');
             exit;

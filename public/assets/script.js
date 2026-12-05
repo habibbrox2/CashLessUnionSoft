@@ -675,10 +675,18 @@ document.addEventListener('DOMContentLoaded', function () {
     const profileMenu = document.getElementById('profileDropdownMenu');
 
     if (profileDropdown && profileMenu) {
-        profileDropdown.addEventListener('click', function (e) {
+        const toggleProfileDropdown = function (e) {
             e.stopPropagation();
-            this.classList.toggle('open');
-            profileMenu.classList.toggle('open');
+            const isOpen = profileDropdown.classList.toggle('open');
+            profileMenu.classList.toggle('open', isOpen);
+            profileDropdown.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        };
+        profileDropdown.addEventListener('click', toggleProfileDropdown);
+        profileDropdown.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                toggleProfileDropdown(e);
+            }
         });
     }
 

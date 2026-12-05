@@ -388,7 +388,8 @@ if (!function_exists('updateUserProfile')) {
         $stmt = $mysqli->prepare($sql);
         
         if (!$stmt) {
-            return ['success' => false, 'message' => 'ডেটাবেস ত্রুটি: ' . $mysqli->error];
+            error_log('User profile prepare error: ' . $mysqli->error);
+            return ['success' => false, 'message' => 'ডেটাবেস ত্রুটি ঘটেছে।'];
         }
         
         $stmt->bind_param($types, ...$params);
@@ -400,7 +401,8 @@ if (!function_exists('updateUserProfile')) {
             ];
         }
         
-        return ['success' => false, 'message' => 'আপডেট করতে ব্যর্থ হয়েছে: ' . $stmt->error];
+        error_log('User profile execute error: ' . $stmt->error);
+        return ['success' => false, 'message' => 'আপডেট করতে ব্যর্থ হয়েছে।'];
     }
 }
 

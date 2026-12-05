@@ -1,4 +1,4 @@
-{# Users Management - Admin Panel - Production Ready v1.0 #}
+﻿{# Users Management - Admin Panel - Production Ready v1.0 #}
 {% extends "layout.twig" %}
 
 {% block title %}{{ 'ব্যবহারকারী ব্যবস্থাপনা' }}{% endblock %}
@@ -25,7 +25,6 @@
     </div>
 
     <!-- Alert Messages -->
-    {% include 'components/sweetAlert.twig' %}
 
     <!-- CSRF Token for AJAX requests -->
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

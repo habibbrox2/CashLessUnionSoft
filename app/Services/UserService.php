@@ -294,13 +294,25 @@ class UserService
             ];
         }
 
+        $currentUser = $this->userModel->getById($currentUserId);
+        $isSuperAdmin = ($this->getUserRoleLevel($currentUserId) === 1);
+        $currentUnionId = $currentUser['union_id'] ?? null;
+
         $affected = 0;
         foreach ($userIds as $uid) {
             $uid = (int)$uid;
-            if ($this->userModel->exists($uid)) {
-                $r = $this->userModel->softDelete($uid);
-                if ($r['success']) $affected++;
+            if (!$this->canManageUserByLevel($currentUserId, $uid)) {
+                continue;
             }
+            $targetUser = $this->userModel->getById($uid);
+            if (!$targetUser) {
+                continue;
+            }
+            if (!$isSuperAdmin && ($currentUnionId === null || (int)($targetUser['union_id'] ?? 0) !== (int)$currentUnionId)) {
+                continue;
+            }
+            $r = $this->userModel->softDelete($uid);
+            if ($r['success']) $affected++;
         }
 
         return [
@@ -334,6 +346,22 @@ class UserService
             ];
         }
 
+        if (!$this->canManageUserByLevel($currentUserId, $userId)) {
+            return [
+                'success' => false,
+                'alert' => ['title' => 'ত্রুটি', 'message' => 'এই ব্যবহারকারীর স্ট্যাটাস পরিবর্তন করার অনুমতি নেই', 'type' => 'error'],
+            ];
+        }
+
+        $currentUser = $this->userModel->getById($currentUserId);
+        $isSuperAdmin = ($this->getUserRoleLevel($currentUserId) === 1);
+        if (!$isSuperAdmin && (($currentUser['union_id'] ?? null) === null || (int)($user['union_id'] ?? 0) !== (int)$currentUser['union_id'])) {
+            return [
+                'success' => false,
+                'alert' => ['title' => 'ত্রুটি', 'message' => 'অন্য ইউনিয়নের ব্যবহারকারীর স্ট্যাটাস পরিবর্তন করা যাবে না', 'type' => 'error'],
+            ];
+        }
+
         if ($user['status'] === 'active') {
             $this->userModel->deactivate($userId, 'প্রশাসক দ্বারা নিষ্ক্রিয় করা হয়েছে');
         } else {
@@ -349,7 +377,7 @@ class UserService
     /**
      * Bulk toggle user statuses
      */
-    public function bulkToggleStatus(array $userIds, string $newStatus): array
+    public function bulkToggleStatus(array $userIds, string $newStatus, ?int $currentUserId = null): array
     {
         if (!is_array($userIds) || empty($userIds)) {
             return [
@@ -358,11 +386,29 @@ class UserService
             ];
         }
 
+        if (!$currentUserId) {
+            return [
+                'success' => false,
+                'alert' => ['title' => 'ত্রুটি', 'message' => 'অনুমতি নেই', 'type' => 'error'],
+            ];
+        }
+
+        $currentUser = $this->userModel->getById($currentUserId);
+        $isSuperAdmin = ($this->getUserRoleLevel($currentUserId) === 1);
+        $currentUnionId = $currentUser['union_id'] ?? null;
+
         $affected = 0;
         $note = $newStatus === 'active' ? 'প্রশাসক দ্বারা সক্রিয় করা হয়েছে' : 'প্রশাসক দ্বারা নিষ্ক্রিয় করা হয়েছে';
         foreach ($userIds as $uid) {
             $uid = (int)$uid;
-            if (!$this->userModel->exists($uid)) continue;
+            if (!$this->canManageUserByLevel($currentUserId, $uid)) {
+                continue;
+            }
+            $targetUser = $this->userModel->getById($uid);
+            if (!$targetUser) continue;
+            if (!$isSuperAdmin && ($currentUnionId === null || (int)($targetUser['union_id'] ?? 0) !== (int)$currentUnionId)) {
+                continue;
+            }
 
             if ($newStatus === 'active') {
                 $r = $this->userModel->activate($uid, $note);
@@ -386,9 +432,20 @@ class UserService
      * Generate a CSV export of all users and send it as a download response.
      * This writes directly to php://output and exits.
      */
-    public function exportUsersCsv(): void
+    public function exportUsersCsv(?int $unionId = null): void
     {
         $users = $this->userModel->getAll([], 'created_at', 'DESC');
+        if ($unionId !== null) {
+            $users = array_filter($users, static fn($u) => (int)($u['union_id'] ?? 0) === $unionId);
+        }
+
+        $safeCsvCell = static function ($value): string {
+            $str = (string)($value ?? '');
+            if ($str !== '' && preg_match('/^[=+\-@\t\r]/', $str)) {
+                return "'" . $str;
+            }
+            return $str;
+        };
 
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename="users_export.csv"');
@@ -400,9 +457,15 @@ class UserService
 
         foreach ($users as $u) {
             fputcsv($output, [
-                $u['user_id'], $u['username'], $u['email'],
-                $u['name_bn'], $u['name_en'], $u['phone_number'],
-                $u['role_name'] ?? '', $u['status'], $u['created_at'],
+                $safeCsvCell($u['user_id']),
+                $safeCsvCell($u['username']),
+                $safeCsvCell($u['email']),
+                $safeCsvCell($u['name_bn']),
+                $safeCsvCell($u['name_en']),
+                $safeCsvCell($u['phone_number']),
+                $safeCsvCell($u['role_name'] ?? ''),
+                $safeCsvCell($u['status']),
+                $safeCsvCell($u['created_at']),
             ]);
         }
 

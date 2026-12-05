@@ -141,8 +141,20 @@ class LoginService
         if (empty($newPassword)) {
             return ['success' => false, 'message' => 'পাসওয়ার্ড প্রদান করুন।'];
         }
-        if (strlen($newPassword) < 6) {
-            return ['success' => false, 'message' => 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।'];
+        if (function_exists('validatePassword')) {
+            $passwordResult = validatePassword($newPassword);
+            if (!$passwordResult['valid']) {
+                $errors = [
+                    'Password must be at least 8 characters' => 'পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।',
+                    'Password must contain uppercase letter' => 'পাসওয়ার্ডে অন্তত একটি বড় হাতের অক্ষর থাকতে হবে।',
+                    'Password must contain lowercase letter' => 'পাসওয়ার্ডে অন্তত একটি ছোট হাতের অক্ষর থাকতে হবে।',
+                    'Password must contain number' => 'পাসওয়ার্ডে অন্তত একটি সংখ্যা থাকতে হবে।',
+                    'Password is required' => 'পাসওয়ার্ড প্রয়োজন।',
+                ];
+                return ['success' => false, 'message' => $errors[$passwordResult['error']] ?? $passwordResult['error']];
+            }
+        } elseif (strlen($newPassword) < 8) {
+            return ['success' => false, 'message' => 'পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।'];
         }
         if ($newPassword !== $confirmPassword) {
             return ['success' => false, 'message' => 'পাসওয়ার্ড মিলছে না।'];

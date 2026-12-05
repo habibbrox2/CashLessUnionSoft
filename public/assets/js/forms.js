@@ -119,10 +119,12 @@ document.addEventListener('DOMContentLoaded', function () {
                 var ownerName = document.getElementById('name_bn');
                 applicantInput.value = ownerName ? ownerName.value : '';
                 applicantInput.readOnly = true;
+                applicantInput.style.backgroundColor = '#e9ecef';
                 applicantInput.style.display = '';
             } else if (selectedOption === 'other') {
                 applicantInput.value = '';
                 applicantInput.readOnly = false;
+                applicantInput.style.backgroundColor = '';
                 applicantInput.style.display = '';
                 applicantInput.focus();
             }
@@ -509,6 +511,7 @@ document.addEventListener('DOMContentLoaded', function () {
         photoEl.addEventListener('change', function (event) {
             var file = event.target.files[0];
             var preview = document.getElementById('photo_preview');
+            if (!preview) return;
             if (file && file.type.startsWith('image/')) {
                 var reader = new FileReader();
                 reader.onload = function (e) {
@@ -526,12 +529,14 @@ document.addEventListener('DOMContentLoaded', function () {
     var addDocBtn = document.getElementById('add_document');
     if (addDocBtn) {
         addDocBtn.addEventListener('click', function () {
+            var container = document.getElementById('documents_container');
+            if (!container) return;
             var newRow = '<div class="row align-items-center document-row mb-2">' +
                 '<div class="col-md-5"><input type="file" name="documents[]" class="form-control file-input"></div>' +
                 '<div class="col-md-5 preview-area"></div>' +
                 '<div class="col-md-2"><button type="button" class="btn btn-danger remove-file">X</button></div>' +
                 '</div>';
-            document.getElementById('documents_container').insertAdjacentHTML('beforeend', newRow);
+            container.insertAdjacentHTML('beforeend', newRow);
         });
     }
 
@@ -554,7 +559,9 @@ document.addEventListener('DOMContentLoaded', function () {
             var fileURL = URL.createObjectURL(file);
             preview.innerHTML = '<iframe src="' + fileURL + '#toolbar=0&navpanes=0&scrollbar=0" style="width: 120px; height: 150px; border: 1px solid #ccc;" class="shadow-sm rounded"></iframe>';
         } else {
-            preview.innerHTML = '<span>' + file.name + '</span>';
+            var span = document.createElement('span');
+            span.textContent = file.name;
+            preview.replaceChildren(span);
         }
     });
 
@@ -583,7 +590,7 @@ document.addEventListener('DOMContentLoaded', function () {
             var placeholder = 'চিহ্নিত করুন';
             if (dropdownId === '#district_dropdown') placeholder = 'জেলা নির্বাচন করুন';
             else if (dropdownId === '#upazila_dropdown') placeholder = 'উপজেলা নির্বাচন করুন';
-            else if (dropdownId === '#union_dropdown') placeholder = 'ই঩িয়োন নির্বাচন করুন';
+            else if (dropdownId === '#union_dropdown') placeholder = 'ইউনিয়ন নির্বাচন করুন';
             var defaultOpt = document.createElement('option');
             defaultOpt.value = '';
             defaultOpt.textContent = placeholder;
@@ -624,12 +631,12 @@ document.addEventListener('DOMContentLoaded', function () {
         .then(function(data) {
             dropdown.innerHTML = '';
             if (data.length === 0) {
-                dropdown.innerHTML = '<option value="">কোনো ই঩িয়োন পাওয়া যায়নি</option>';
+                dropdown.innerHTML = '<option value="">কোনো ইউনিয়ন পাওয়া যায়নি</option>';
                 return;
             }
             var defaultOpt = document.createElement('option');
             defaultOpt.value = '';
-            defaultOpt.textContent = 'ই঩িয়োন নির্বাচন করুন';
+            defaultOpt.textContent = 'ইউনিয়ন নির্বাচন করুন';
             dropdown.appendChild(defaultOpt);
             data.forEach(function(item) {
                 var opt = document.createElement('option');
@@ -642,7 +649,7 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         })
         .catch(function(err) {
-            dropdown.innerHTML = '<option value="">ডাটডে সমস্যা হয়েছে</option>';
+            dropdown.innerHTML = '<option value="">ডাটা লোডে সমস্যা হয়েছে</option>';
             console.error('Union Load Error:', err);
         });
     }
@@ -664,7 +671,7 @@ document.addEventListener('DOMContentLoaded', function () {
             var selectedOpt = this.options[this.selectedIndex];
             var parentGeoId = selectedOpt ? selectedOpt.getAttribute('data-geo-id') : 0;
             resetLocalDropdown('#upazila_dropdown', 'উপজেলা নির্বাচন করুন');
-            resetLocalDropdown('#union_dropdown', 'ই঩িয়োন নির্বাচন করুন');
+            resetLocalDropdown('#union_dropdown', 'ইউনিয়ন নির্বাচন করুন');
             if (parentGeoId) fetchLocalGeoData(2, parentGeoId, '#upazila_dropdown');
         });
     }
@@ -675,7 +682,7 @@ document.addEventListener('DOMContentLoaded', function () {
             var upazilaNameEn = selectedOpt ? selectedOpt.getAttribute('data-name-en') : '';
             var distOpt = districtDropdown ? districtDropdown.options[districtDropdown.selectedIndex] : null;
             var districtNameEn = distOpt ? distOpt.getAttribute('data-name-en') : '';
-            resetLocalDropdown('#union_dropdown', 'ই঩িয়োন নির্বাচন করুন');
+            resetLocalDropdown('#union_dropdown', 'ইউনিয়ন নির্বাচন করুন');
             if (districtNameEn && upazilaNameEn) loadLocalUnions(districtNameEn, upazilaNameEn, '#union_dropdown');
         });
     }

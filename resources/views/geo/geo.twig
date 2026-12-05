@@ -1,11 +1,10 @@
-{% extends "layout.twig" %}
+﻿{% extends "layout.twig" %}
 
 {% block title %}ভৌগোলিক অবস্থান{% endblock %}
 
 {% block header_title %}Geo{% endblock %}
 
 {% block content %}
-{% include 'components/sweetAlert.twig' %}
 {% if not is_logged_in %}
     {% set redirect = "<script>window.location.href='/#';</script>" %}
     {{ redirect|raw }}

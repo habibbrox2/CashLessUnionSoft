@@ -4,7 +4,6 @@
 {% block header_title %}স্বাগতম আপনার ড্যাশবোর্ডে{% endblock %}
 
 {% block content %}
-{% include 'components/sweetAlert.twig' %}
 {% include 'components/application_details_modal.twig' %}
 {% include 'components/preview_modal.twig' %}
 
@@ -108,7 +107,7 @@
             <div id="searchLoader"
                  class="loading position-absolute top-50 end-0 translate-middle-y me-5 d-none"></div>
 
-            <button id="searchIcon"
+            <button type="button" id="searchIcon" aria-label="সনদ খুঁজুন"
                     class="btn position-absolute top-50 end-0 translate-middle-y me-2 bg-light rounded-circle shadow-sm">
                 <i class="fas fa-search text-muted"></i>
             </button>
@@ -139,7 +138,7 @@
 
     {% for c in cards %}
     <div class="col-md-3 col-sm-6">
-        <div class="card text-center p-3 h-100 shadow-sm dashboard-nav-card" data-href="{{ c[0] }}">
+        <div class="card text-center p-3 h-100 shadow-sm dashboard-nav-card" data-href="{{ c[0] }}" role="link" tabindex="0">
             <i class="fas fa-{{ c[1] }} fa-2x text-success mb-2"></i>
             <h5>{{ c[2] }}</h5>
             <p class="small text-muted">{{ c[3] }}</p>
@@ -149,7 +148,7 @@
 
     {% if is_superadmin %}
     <div class="col-md-3 col-sm-6">
-        <div class="card text-center p-3 h-100 shadow-sm dashboard-nav-card" data-href="/unions">
+        <div class="card text-center p-3 h-100 shadow-sm dashboard-nav-card" data-href="/unions" role="link" tabindex="0">
             <i class="fas fa-map-marker-alt fa-2x text-success mb-2"></i>
             <h5>সকল ইউনিয়ন</h5>
             <p class="small text-muted">সমস্ত ইউনিয়নের তথ্য ও ব্যবস্থাপনা।</p>
@@ -357,17 +356,27 @@ function renderResults(res) {
             certificate.approval_status === 'Rejected' ? 'danger'  :
             'secondary';
 
+        const certType = encodeURIComponent(certificate.certificate_type || '');
+        const appId = encodeURIComponent(certificate.application_id || '');
+        const sonodNo = encodeURIComponent(certificate.sonod_number || '');
+        const escHtml = (val) => String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+
         /* Action buttons */
         let buttons = `
             <div class="d-flex flex-wrap gap-2">
                 <button type="button"
                    class="btn btn-outline-info btn-sm" title="আবেদন দেখুন"
-                   data-app-type="${certificate.certificate_type}"
-                   data-app-id="${certificate.application_id}">
+                   data-app-type="${escHtml(certificate.certificate_type)}"
+                   data-app-id="${escHtml(certificate.application_id)}">
                     <i class="fas fa-eye"></i>
                 </button>
 
-                <a href="/applications/${certificate.certificate_type}/edit/${certificate.application_id}"
+                <a href="/applications/${certType}/edit/${appId}"
                    class="btn btn-outline-warning btn-sm" title="সম্পাদনা করুন">
                     <i class="fas fa-pencil-alt"></i>
                 </a>
@@ -377,12 +386,12 @@ function renderResults(res) {
             buttons += `
                 <button type="button"
                    class="btn btn-outline-success btn-sm" title="বাংলা সনদ দেখুন"
-                   data-preview-url="/application/${certificate.certificate_type}/bangla/${certificate.sonod_number}"
+                   data-preview-url="/application/${certType}/bangla/${sonodNo}"
                    data-preview-title="বাংলা সনদ">বাংলা</button>
 
                 <button type="button"
                    class="btn btn-outline-primary btn-sm" title="English সনদ দেখুন"
-                   data-preview-url="/application/${certificate.certificate_type}/english/${certificate.sonod_number}"
+                   data-preview-url="/application/${certType}/english/${sonodNo}"
                    data-preview-title="English সনদ">ইংরেজি</button>
             `;
         }
@@ -396,23 +405,23 @@ function renderResults(res) {
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <h5 class="fw-bold mb-0 text-primary">সনদ পত্রের বিবরণ</h5>
                     <span class="badge bg-${statusClass} py-2 px-3 text-white text-uppercase">
-                        ${certificate.approval_status || 'N/A'}
+                        ${escHtml(certificate.approval_status || 'N/A')}
                     </span>
                 </div>
 
                 <div class="row g-2 mb-3">
-                    <div class="col-md-6"><strong>ট্রাকিং নং:</strong> ${toBn(certificate.application_id)}</div>
-                    <div class="col-md-6"><strong>আবেদনকারী নং:</strong> ${toBn(certificate.applicant_id)}</div>
-                    <div class="col-md-6"><strong>সনদ নং:</strong> ${toBn(certificate.sonod_number)}</div>
-                    <div class="col-md-6"><strong>সনদের ধরন (বাংলা):</strong> ${certificate.certificate_name_bn || '—'}</div>
-                    <div class="col-md-6"><strong>সনদের ধরন (ইংরেজি):</strong> ${certificate.certificate_name_bl || '—'}</div>
-                    <div class="col-md-6"><strong>আবেদনকারী (বাংলা):</strong> ${certificate.name_bn || '—'}</div>
-                    <div class="col-md-6"><strong>আবেদনকারী (ইংরেজি):</strong> ${certificate.name_en || '—'}</div>
+                    <div class="col-md-6"><strong>ট্রাকিং নং:</strong> ${escHtml(toBn(certificate.application_id))}</div>
+                    <div class="col-md-6"><strong>আবেদনকারী নং:</strong> ${escHtml(toBn(certificate.applicant_id))}</div>
+                    <div class="col-md-6"><strong>সনদ নং:</strong> ${escHtml(toBn(certificate.sonod_number))}</div>
+                    <div class="col-md-6"><strong>সনদের ধরন (বাংলা):</strong> ${escHtml(certificate.certificate_name_bn || '—')}</div>
+                    <div class="col-md-6"><strong>সনদের ধরন (ইংরেজি):</strong> ${escHtml(certificate.certificate_name_bl || '—')}</div>
+                    <div class="col-md-6"><strong>আবেদনকারী (বাংলা):</strong> ${escHtml(certificate.name_bn || '—')}</div>
+                    <div class="col-md-6"><strong>আবেদনকারী (ইংরেজি):</strong> ${escHtml(certificate.name_en || '—')}</div>
                     <div class="col-md-6"><strong>আবেদনের তারিখ:</strong>
-                        <span class="badge bg-light text-dark">${toBn(certificate.apply_date)}</span>
+                        <span class="badge bg-light text-dark">${escHtml(toBn(certificate.apply_date))}</span>
                     </div>
                     <div class="col-md-6"><strong>ইস্যুর তারিখ:</strong>
-                        <span class="badge bg-light text-dark">${toBn(certificate.issue_date)}</span>
+                        <span class="badge bg-light text-dark">${escHtml(toBn(certificate.issue_date))}</span>
                     </div>
                 </div>
 
@@ -420,9 +429,9 @@ function renderResults(res) {
                     certificate.member_name_bn || certificate.member_name_en
                     ? `<div class="border-top pt-2 mb-2 text-muted small">
                         <strong>সদস্য:</strong>
-                        ${certificate.member_name_bn || certificate.member_name_en}
-                        (${certificate.relation_bn || certificate.relation_en || '—'},
-                        NID: ${toBn(certificate.member_nid)})
+                        ${escHtml(certificate.member_name_bn || certificate.member_name_en)}
+                        (${escHtml(certificate.relation_bn || certificate.relation_en || '—')},
+                        NID: ${escHtml(toBn(certificate.member_nid))})
                       </div>`
                     : ''
                 }
@@ -431,8 +440,8 @@ function renderResults(res) {
                     certificate.business_name_bn || certificate.business_name_en
                     ? `<div class="border-top pt-2 mb-2 text-muted small">
                         <strong>ব্যবসা:</strong>
-                        ${certificate.business_name_bn || certificate.business_name_en}
-                        (VAT: ${toBn(certificate.vat_id)}, TAX: ${toBn(certificate.tax_id)})
+                        ${escHtml(certificate.business_name_bn || certificate.business_name_en)}
+                        (VAT: ${escHtml(toBn(certificate.vat_id))}, TAX: ${escHtml(toBn(certificate.tax_id))})
                       </div>`
                     : ''
                 }
@@ -442,7 +451,7 @@ function renderResults(res) {
                     ? `<div class="border-top pt-2 mb-2 text-muted small">
                         <strong>অতিরিক্ত তথ্য:</strong>
                         <pre class="mb-0 p-2 bg-light rounded">
-${toBn(JSON.stringify(certificate.extra_data, null, 2))}
+${escHtml(toBn(JSON.stringify(certificate.extra_data, null, 2)))}
                         </pre>
                       </div>`
                     : ''
@@ -465,6 +474,14 @@ document.addEventListener('click', function(e) {
     var href = card.dataset.href;
     if (href) location.href = href;
 });
+document.addEventListener('keydown', function(e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    var card = e.target.closest('.dashboard-nav-card');
+    if (!card) return;
+    e.preventDefault();
+    var href = card.dataset.href;
+    if (href) location.href = href;
+});
 
 document.addEventListener('DOMContentLoaded', function() {
     var searchInput = document.getElementById('certificateSearch');
@@ -474,6 +491,15 @@ document.addEventListener('DOMContentLoaded', function() {
     searchDropdown.style.cssText = 'display:none;top:100%;left:0;right:0;z-index:1000;max-height:300px;overflow-y:auto;';
     if (searchInput && searchInput.parentNode) searchInput.parentNode.appendChild(searchDropdown);
     var searchDebounce = null;
+    var searchResultsCache = [];
+    var escSearchHtml = function(val) {
+        return String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    };
     if (searchInput) {
         searchInput.addEventListener('input', function() {
             clearTimeout(searchDebounce);
@@ -485,8 +511,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 .then(function(r) { return r.json(); })
                 .then(function(data) {
                     if (searchLoader) searchLoader.classList.add('d-none');
-                    var results = (data.results || []).map(function(r) {
-                        return '<div class="search-result-item p-2" style="cursor:pointer;border-bottom:1px solid #eee" data-json=' + JSON.stringify(r) + '><strong>' + r.name_bn + '</strong> <span class="badge bg-secondary">' + r.sonod_number + '</span></div>';
+                    searchResultsCache = data.results || [];
+                    var results = searchResultsCache.map(function(r, idx) {
+                        return '<div class="search-result-item p-2" style="cursor:pointer;border-bottom:1px solid #eee" data-idx="' + idx + '"><strong>' + escSearchHtml(r.name_bn) + '</strong> <span class="badge bg-secondary">' + escSearchHtml(r.sonod_number) + '</span></div>';
                     });
                     searchDropdown.innerHTML = results.join('');
                     searchDropdown.style.display = results.length ? 'block' : 'none';
@@ -497,8 +524,11 @@ document.addEventListener('DOMContentLoaded', function() {
         searchDropdown.addEventListener('click', function(e) {
             var item = e.target.closest('.search-result-item');
             if (item) {
-                var data = JSON.parse(item.dataset.json);
-                renderResults({results: [data]});
+                var idx = Number(item.dataset.idx);
+                var data = searchResultsCache[idx];
+                if (data) {
+                    renderResults({results: [data]});
+                }
                 searchDropdown.style.display = 'none';
             }
         });
@@ -576,7 +606,7 @@ document.addEventListener('DOMContentLoaded', function() {
     var chartLoader = document.getElementById('chartLoader'); if (chartLoader) chartLoader.style.display = '';
 
     fetch('/chart-data')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(function (chartData) {
             if (chartLoader) chartLoader.style.display = 'none';
 

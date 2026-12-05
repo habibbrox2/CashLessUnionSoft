@@ -1,10 +1,9 @@
-{# templates/roles/manage_permissions.twig #}
+﻿{# templates/roles/manage_permissions.twig #}
 {% extends 'layout.twig' %}
 
 {% block title %}{{ role.role_name }} এর অনুমতি পরিচালনা{% endblock %}
 
 {% block content %}
-{% include 'components/sweetAlert.twig' %}
 {% include 'components/rbac_ui.twig' %}
 <div class="container-fluid py-4">
     <div class="rbac-header">

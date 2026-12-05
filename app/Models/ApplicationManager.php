@@ -1475,24 +1475,34 @@ class ApplicationManager
     }
 
 
-    public function getApplicationsByApplicantId($applicant_id, $offset = 0, $limit = 10)
+    public function getApplicationsByApplicantId($applicant_id, $offset = 0, $limit = 10, ?int $union_id = null)
     {
         $unionModel = new UnionModel($this->conn);
         $selectFields = self::getSelectFields();
         $joins = self::getJoinStatements();
+
+        $where = "a.applicant_id = ?";
+        $params = [$applicant_id];
+        $types = "s";
+        if ($union_id !== null) {
+            $where .= " AND a.union_id = ?";
+            $params[] = $union_id;
+            $types .= "i";
+        }
 
         // ডেটা আনা
         $stmt = $this->conn->prepare("
             SELECT $selectFields 
             FROM applications a 
             $joins 
-            WHERE a.applicant_id = ? 
+            WHERE $where 
             ORDER BY a.apply_date DESC 
             LIMIT ?, ?
         ");
         $offset = (int)$offset;
         $limit = (int)$limit;
-        $stmt->bind_param("sii", $applicant_id, $offset, $limit);
+        $queryParams = array_merge($params, [$offset, $limit]);
+        $stmt->bind_param($types . "ii", ...$queryParams);
         $stmt->execute();
         $result = $stmt->get_result();
         $applications = $result->fetch_all(MYSQLI_ASSOC);
@@ -1509,9 +1519,9 @@ class ApplicationManager
             SELECT COUNT(*) AS total 
             FROM applications a 
             $joins 
-            WHERE a.applicant_id = ?
+            WHERE $where
         ");
-        $countStmt->bind_param("s", $applicant_id);
+        $countStmt->bind_param($types, ...$params);
         $countStmt->execute();
         $totalRes = $countStmt->get_result();
         $total = (int)$totalRes->fetch_assoc()['total'];

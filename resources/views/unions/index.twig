@@ -2,59 +2,176 @@
 {% block title %}{{ title }}{% endblock %}
 {% block header_title %}{{ header_title }}{% endblock %}
 {% block content %}
-{% include 'components/sweetAlert.twig' %}
 
 <div class="container py-5 modern-union">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2 class="fw-bold text-primary">{{ header_title }}</h2>
-        <a href="/unions/add" class="btn btn-success btn-md shadow-sm">
-            <i class="bi bi-plus-lg me-1"></i> Add Union
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <h2 class="fw-bold text-primary mb-1">{{ header_title }}</h2>
+            <div class="d-flex flex-wrap gap-2 small">
+                <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-2">মোট ইউনিয়ন: {{ filterOptions.summary.total|default(0) }}</span>
+                <span class="badge bg-success-subtle text-success rounded-pill px-3 py-2">সক্রিয়: {{ filterOptions.summary.active|default(0) }}</span>
+                <span class="badge bg-danger-subtle text-danger rounded-pill px-3 py-2">নিষ্ক্রিয়: {{ filterOptions.summary.inactive|default(0) }}</span>
+                <span class="badge bg-light text-dark border rounded-pill px-3 py-2">ফলাফল: {{ totalResults|default(0) }}</span>
+            </div>
+        </div>
+        <a href="/unions/add" class="btn btn-success btn-md shadow-sm rounded-3">
+            <i class="bi bi-plus-lg me-1"></i> নতুন ইউনিয়ন যোগ করুন
         </a>
     </div>
 
-    <!-- Filter/Search Form -->
-    <form method="get" class="row g-3 align-items-center mb-4">
-        <div class="col-md-4 col-sm-12">
-            <div class="input-group">
-                <span class="input-group-text"><i class="bi bi-search"></i></span>
-                <input
-                    type="text"
-                    name="search"
-                    class="form-control form-control-md shadow-sm"
-                    placeholder="ইউনিয়ন সার্চ করুন..."
-                    value="{{ search|e }}"
-                >
+    <!-- Filter/Search Panel -->
+    <div class="card shadow-sm border-0 rounded-4 mb-4">
+        <div class="card-body p-3 p-md-4">
+            <form method="get" id="unionFilterForm" class="row g-3 align-items-end">
+                <div class="col-lg-4 col-md-6 col-12">
+                    <label for="unionSearchInput" class="form-label small fw-semibold text-muted mb-1">সার্চ (নাম, কোড, মোবাইল, ইমেইল, ঠিকানা)</label>
+                    <div class="input-group">
+                        <span class="input-group-text bg-light"><i class="bi bi-search text-primary"></i></span>
+                        <input
+                            type="text"
+                            id="unionSearchInput"
+                            name="search"
+                            class="form-control"
+                            placeholder="ইউনিয়ন, কোড, উপজেলা বা ফোন লিখুন..."
+                            aria-label="ইউনিয়ন সার্চ করুন"
+                            value="{{ search|e }}"
+                        >
+                        {% if search %}
+                        <button type="button" id="clearUnionSearch" class="btn btn-outline-secondary" title="সার্চ মুছুন" aria-label="সার্চ মুছুন">
+                            <i class="bi bi-x-lg"></i>
+                        </button>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div class="col-lg-2 col-md-6 col-6">
+                    <label for="filterDivision" class="form-label small fw-semibold text-muted mb-1">বিভাগ</label>
+                    <select id="filterDivision" name="division" class="form-select union-auto-filter">
+                        <option value="">সকল বিভাগ</option>
+                        {% for d in filterOptions.divisions|default([]) %}
+                            <option value="{{ d.division_name_en }}" {% if filters.division == d.division_name_en %}selected{% endif %}>
+                                {{ d.division_name_bn ?: d.division_name_en }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-lg-3 col-md-6 col-6">
+                    <label for="filterDistrict" class="form-label small fw-semibold text-muted mb-1">জেলা</label>
+                    <select id="filterDistrict" name="district" class="form-select union-auto-filter">
+                        <option value="">সকল জেলা</option>
+                        {% for dist in filterOptions.districts|default([]) %}
+                            <option value="{{ dist.district_name_en }}" data-division="{{ dist.division_name_en }}" {% if filters.district == dist.district_name_en %}selected{% endif %}>
+                                {{ dist.district_name_bn ?: dist.district_name_en }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-lg-3 col-md-6 col-12">
+                    <label for="filterUpazila" class="form-label small fw-semibold text-muted mb-1">উপজেলা</label>
+                    <select id="filterUpazila" name="upazila" class="form-select union-auto-filter">
+                        <option value="">সকল উপজেলা</option>
+                        {% for upz in filterOptions.upazilas|default([]) %}
+                            <option value="{{ upz.upazila_name_en }}" data-district="{{ upz.district_name_en }}" {% if filters.upazila == upz.upazila_name_en %}selected{% endif %}>
+                                {{ upz.upazila_name_bn ?: upz.upazila_name_en }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-lg-2 col-md-4 col-6">
+                    <label for="filterStatus" class="form-label small fw-semibold text-muted mb-1">অবস্থা</label>
+                    <select id="filterStatus" name="status" class="form-select union-auto-filter">
+                        <option value="">সকল অবস্থা</option>
+                        <option value="1" {% if filters.status == '1' %}selected{% endif %}>সক্রিয়</option>
+                        <option value="0" {% if filters.status == '0' %}selected{% endif %}>নিষ্ক্রিয়</option>
+                    </select>
+                </div>
+
+                <div class="col-lg-2 col-md-4 col-6">
+                    <label for="filterWardCount" class="form-label small fw-semibold text-muted mb-1">ওয়ার্ড সংখ্যা</label>
+                    <select id="filterWardCount" name="ward_count" class="form-select union-auto-filter">
+                        <option value="">সকল</option>
+                        {% for wc in filterOptions.ward_counts|default([]) %}
+                            <option value="{{ wc }}" {% if filters.ward_count == wc %}selected{% endif %}>{{ wc }} টি ওয়ার্ড</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-lg-2 col-md-4 col-6">
+                    <label for="filterSortBy" class="form-label small fw-semibold text-muted mb-1">সর্ট করুন</label>
+                    <select id="filterSortBy" name="sortBy" class="form-select union-auto-filter">
+                        <option value="union_name_bn" {% if sortBy == 'union_name_bn' %}selected{% endif %}>ইউনিয়নের নাম (বাংলা)</option>
+                        <option value="union_name_en" {% if sortBy == 'union_name_en' %}selected{% endif %}>Union Name (EN)</option>
+                        <option value="union_code" {% if sortBy == 'union_code' %}selected{% endif %}>ইউনিয়ন কোড</option>
+                        <option value="upazila_name_en" {% if sortBy == 'upazila_name_en' %}selected{% endif %}>উপজেলা</option>
+                        <option value="district_name_en" {% if sortBy == 'district_name_en' %}selected{% endif %}>জেলা</option>
+                        <option value="division_name_en" {% if sortBy == 'division_name_en' %}selected{% endif %}>বিভাগ</option>
+                        <option value="ward_count" {% if sortBy == 'ward_count' %}selected{% endif %}>ওয়ার্ড সংখ্যা</option>
+                        <option value="created_at" {% if sortBy == 'created_at' %}selected{% endif %}>তৈরির তারিখ</option>
+                    </select>
+                </div>
+
+                <div class="col-lg-2 col-md-4 col-6">
+                    <label for="filterSortDir" class="form-label small fw-semibold text-muted mb-1">ক্রম</label>
+                    <select id="filterSortDir" name="sortDir" class="form-select union-auto-filter">
+                        <option value="ASC" {% if sortDir == 'ASC' %}selected{% endif %}>আরোহী (A-Z)</option>
+                        <option value="DESC" {% if sortDir == 'DESC' %}selected{% endif %}>অবরোহী (Z-A)</option>
+                    </select>
+                </div>
+
+                <div class="col-lg-1 col-md-4 col-4">
+                    <label for="filterLimit" class="form-label small fw-semibold text-muted mb-1">প্রতি পেজ</label>
+                    <select id="filterLimit" name="limit" class="form-select union-auto-filter">
+                        <option value="6" {% if limit == 6 %}selected{% endif %}>6</option>
+                        <option value="10" {% if limit == 10 %}selected{% endif %}>10</option>
+                        <option value="12" {% if limit == 12 %}selected{% endif %}>12</option>
+                        <option value="20" {% if limit == 20 %}selected{% endif %}>20</option>
+                        <option value="50" {% if limit == 50 %}selected{% endif %}>50</option>
+                        <option value="100" {% if limit == 100 %}selected{% endif %}>100</option>
+                    </select>
+                </div>
+
+                <div class="col-lg-3 col-md-4 col-8 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary flex-fill shadow-sm">
+                        <i class="bi bi-funnel-fill me-1"></i> ফিল্টার করুন
+                    </button>
+                    <a href="/unions" class="btn btn-outline-secondary" title="সব ফিল্টার রিসেট করুন">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i> রিসেট
+                    </a>
+                </div>
+            </form>
+
+            {% set hasActiveFilters = search or filters.division or filters.district or filters.upazila or filters.status != '' or filters.ward_count %}
+            {% if hasActiveFilters %}
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-3 pt-3 border-top small">
+                <span class="text-muted fw-semibold">সক্রিয় ফিল্টার:</span>
+                {% if search %}
+                    <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill px-3 py-1">সার্চ: "{{ search }}"</span>
+                {% endif %}
+                {% if filters.division %}
+                    <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-1">বিভাগ: {{ filters.division }}</span>
+                {% endif %}
+                {% if filters.district %}
+                    <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-1">জেলা: {{ filters.district }}</span>
+                {% endif %}
+                {% if filters.upazila %}
+                    <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-1">উপজেলা: {{ filters.upazila }}</span>
+                {% endif %}
+                {% if filters.status == '1' %}
+                    <span class="badge bg-success-subtle text-success rounded-pill px-3 py-1">অবস্থা: সক্রিয়</span>
+                {% elseif filters.status == '0' %}
+                    <span class="badge bg-danger-subtle text-danger rounded-pill px-3 py-1">অবস্থা: নিষ্ক্রিয়</span>
+                {% endif %}
+                {% if filters.ward_count %}
+                    <span class="badge bg-secondary-subtle text-secondary rounded-pill px-3 py-1">ওয়ার্ড: {{ filters.ward_count }}</span>
+                {% endif %}
+                <a href="/unions" class="text-danger text-decoration-none ms-auto fw-semibold">সব মুছুন</a>
             </div>
+            {% endif %}
         </div>
-        <div class="col-md-2 col-sm-6">
-            <select name="sortBy" class="form-select form-select-md shadow-sm">
-                <option value="union_name_bn" {% if sortBy == 'union_name_bn' %}selected{% endif %}>ইউনিয়নের নাম</option>
-                <option value="upazila_name_en" {% if sortBy == 'upazila_name_en' %}selected{% endif %}>উপজেলা</option>
-                <option value="district_name_en" {% if sortBy == 'district_name_en' %}selected{% endif %}>জেলা</option>
-                <option value="division_name_en" {% if sortBy == 'division_name_en' %}selected{% endif %}>বিভাগ</option>
-            </select>
-        </div>
-        <div class="col-md-2 col-sm-6">
-            <select name="sortDir" class="form-select form-select-md shadow-sm">
-                <option value="ASC" {% if sortDir == 'ASC' %}selected{% endif %}>Ascending</option>
-                <option value="DESC" {% if sortDir == 'DESC' %}selected{% endif %}>Descending</option>
-            </select>
-        </div>
-        <div class="col-md-2 col-sm-6">
-            <select name="limit" class="form-select form-select-md shadow-sm">
-                <option value="5" {% if limit == 5 %}selected{% endif %}>5</option>
-                <option value="10" {% if limit == 10 %}selected{% endif %}>10</option>
-                <option value="20" {% if limit == 20 %}selected{% endif %}>20</option>
-                <option value="50" {% if limit == 50 %}selected{% endif %}>50</option>
-                <option value="100" {% if limit == 100 %}selected{% endif %}>100</option>
-            </select>
-        </div>
-        <div class="col-md-2 col-sm-6 d-grid">
-            <button type="submit" class="btn btn-primary btn-md shadow-sm">
-                <i class="bi bi-funnel-fill me-1"></i> সার্চ / ফিল্টার
-            </button>
-        </div>
-    </form>
+    </div>
 
     {% if message %}
         <div class="alert alert-{{ status }} rounded-3 shadow-sm d-flex align-items-center">
@@ -66,36 +183,51 @@
     <div class="row g-4">
         {% for union in unions %}
             <div class="col-lg-4 col-md-6 col-sm-12">
-                <div class="card shadow-sm border glassy h-100 union-card">
-                    <div class="card-body d-flex flex-column">
-                        <h5 class="card-title mb-2 fw-semibold">{{ union.union_name_bn }}</h5>
-                        <h6 class="text-muted mb-3">{{ union.union_name_en }}</h6>
-                        <ul class="list-unstyled mb-3 flex-grow-1">
-                            <li><i class="bi bi-geo-alt-fill me-1 text-primary"></i> {{ union.upazila_name_en ?: '-' }}</li>
-                            <li><i class="bi bi-map-fill me-1 text-primary"></i> {{ union.district_name_en ?: '-' }}</li>
-                            <li><i class="bi bi-building me-1 text-primary"></i> {{ union.division_name_en ?: '-' }}</li>
-                            <li><i class="bi bi-people-fill me-1 text-primary"></i> {{ union.ward_count ?: '০' }}</li>
-                            <li><i class="bi bi-envelope-fill me-1 text-primary"></i> {{ union.email ?: '-' }}</li>
-                            <li><i class="bi bi-telephone-fill me-1 text-primary"></i> {{ union.phone ?: '-' }}</li>
+                <div class="card shadow-sm border-0 rounded-4 h-100 union-card">
+                    <div class="card-body d-flex flex-column p-4">
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <div>
+                                <h5 class="card-title mb-1 fw-bold text-dark">{{ union.union_name_bn }}</h5>
+                                <h6 class="text-muted small mb-0">{{ union.union_name_en }}</h6>
+                            </div>
+                            <span class="badge {{ union.is_active ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-danger-subtle text-danger border border-danger-subtle' }} rounded-pill">
+                                {{ union.is_active ? 'সক্রিয়' : 'নিষ্ক্রিয়' }}
+                            </span>
+                        </div>
+                        <div class="mb-3 d-flex flex-wrap gap-2">
+                            {% if union.union_code %}
+                                <span class="badge bg-primary-subtle text-primary rounded-pill">কোড: {{ union.union_code }}</span>
+                            {% endif %}
+                            <span class="badge bg-light text-secondary border rounded-pill">{{ union.ward_count ?: '০' }} টি ওয়ার্ড</span>
+                        </div>
+                        <ul class="list-unstyled small mb-3 flex-grow-1 d-flex flex-column gap-1">
+                            <li><i class="bi bi-geo-alt-fill me-2 text-primary"></i>{{ union.upazila_name_bn ?: union.upazila_name_en ?: '-' }}, {{ union.district_name_bn ?: union.district_name_en ?: '-' }}</li>
+                            <li><i class="bi bi-building me-2 text-primary"></i>{{ union.division_name_bn ?: union.division_name_en ?: '-' }}</li>
+                            <li><i class="bi bi-envelope-fill me-2 text-primary"></i>{{ union.email ?: '-' }}</li>
+                            <li><i class="bi bi-telephone-fill me-2 text-primary"></i>{{ union.phone ?: '-' }}</li>
                             <li>
                                 {% if union.website %}
-                                    <i class="bi bi-globe2 me-1 text-primary"></i>
-                                    <a href="{{ union.website }}" target="_blank" class="text-decoration-none">
-                                        {{ union.website|replace({'https://':'','http://':''})|slice(0, 25) }}...
+                                    <i class="bi bi-globe2 me-2 text-primary"></i>
+                                    <a href="{{ union.website }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none">
+                                        {{ union.website|replace({'https://':'','http://':''})|slice(0, 28) }}{% if union.website|length > 28 %}...{% endif %}
                                     </a>
-                                {% else %}-{% endif %}
+                                {% else %}
+                                    <i class="bi bi-globe2 me-2 text-muted"></i>-
+                                {% endif %}
                             </li>
                         </ul>
-                        <div class="mt-auto d-flex gap-2 flex-wrap">
-                            <a href="/unions/view/{{ union.union_id }}" class="btn btn-info btn-sm">
+                        <div class="mt-auto d-flex gap-2 flex-wrap pt-2 border-top">
+                            <a href="/unions/view/{{ union.union_id }}" class="btn btn-outline-info btn-sm" title="বিস্তারিত দেখুন" aria-label="বিস্তারিত দেখুন">
                                 <i class="bi bi-eye-fill"></i>
                             </a>
                             <a href="/unions/edit/{{ union.union_id }}" class="btn btn-warning btn-sm flex-fill">
-                                <i class="bi bi-pencil-fill"></i> Edit
+                                <i class="bi bi-pencil-fill me-1"></i> সম্পাদনা
                             </a>
-                            <button type="button" class="btn btn-danger btn-sm delete-union-btn"
+                            <button type="button" class="btn btn-outline-danger btn-sm delete-union-btn"
                                     data-id="{{ union.union_id }}"
-                                    data-name="{{ union.union_name_bn }}">
+                                    data-name="{{ union.union_name_bn }}"
+                                    title="মুছে ফেলুন"
+                                    aria-label="মুছে ফেলুন">
                                 <i class="bi bi-trash-fill"></i>
                             </button>
                         </div>
@@ -110,24 +242,25 @@
     </div>
 
     <!-- Pagination -->
+    {% set filterQuery = 'search=' ~ search|url_encode ~ '&division=' ~ filters.division|default('')|url_encode ~ '&district=' ~ filters.district|default('')|url_encode ~ '&upazila=' ~ filters.upazila|default('')|url_encode ~ '&status=' ~ filters.status|default('')|url_encode ~ '&ward_count=' ~ filters.ward_count|default('')|url_encode ~ '&sortBy=' ~ sortBy|url_encode ~ '&sortDir=' ~ sortDir|url_encode ~ '&limit=' ~ limit %}
     {% if totalPages > 1 %}
         <nav aria-label="Page navigation" class="mt-4">
             <ul class="pagination justify-content-center flex-wrap">
                 {% if page > 1 %}
                     <li class="page-item">
-                        <a class="page-link" href="?search={{ search|url_encode }}&sortBy={{ sortBy }}&sortDir={{ sortDir }}&limit={{ limit }}&page={{ page - 1 }}">
+                        <a class="page-link" href="?{{ filterQuery }}&page={{ page - 1 }}" aria-label="পূর্ববর্তী">
                             <i class="bi bi-chevron-left"></i>
                         </a>
                     </li>
                 {% endif %}
                 {% for i in 1..totalPages %}
                     <li class="page-item {% if i == page %}active{% endif %}">
-                        <a class="page-link" href="?search={{ search|url_encode }}&sortBy={{ sortBy }}&sortDir={{ sortDir }}&limit={{ limit }}&page={{ i }}">{{ i }}</a>
+                        <a class="page-link" href="?{{ filterQuery }}&page={{ i }}">{{ i }}</a>
                     </li>
                 {% endfor %}
                 {% if page < totalPages %}
                     <li class="page-item">
-                        <a class="page-link" href="?search={{ search|url_encode }}&sortBy={{ sortBy }}&sortDir={{ sortDir }}&limit={{ limit }}&page={{ page + 1 }}">
+                        <a class="page-link" href="?{{ filterQuery }}&page={{ page + 1 }}" aria-label="পরবর্তী">
                             <i class="bi bi-chevron-right"></i>
                         </a>
                     </li>
@@ -176,6 +309,66 @@ ul.list-unstyled li {
 
 {% block scripts %}
 <script>
+    // Auto-submit filters & cascading division -> district -> upazila options
+    (function () {
+        const filterForm = document.getElementById('unionFilterForm');
+        const divisionSelect = document.getElementById('filterDivision');
+        const districtSelect = document.getElementById('filterDistrict');
+        const upazilaSelect = document.getElementById('filterUpazila');
+        const clearSearchBtn = document.getElementById('clearUnionSearch');
+        const searchInput = document.getElementById('unionSearchInput');
+
+        function syncCascadingOptions() {
+            if (divisionSelect && districtSelect) {
+                const selectedDiv = divisionSelect.value;
+                Array.from(districtSelect.options).forEach(opt => {
+                    if (!opt.value) return;
+                    const match = !selectedDiv || opt.dataset.division === selectedDiv;
+                    opt.hidden = !match;
+                    opt.disabled = !match;
+                });
+            }
+            if (districtSelect && upazilaSelect) {
+                const selectedDist = districtSelect.value;
+                Array.from(upazilaSelect.options).forEach(opt => {
+                    if (!opt.value) return;
+                    const match = !selectedDist || opt.dataset.district === selectedDist;
+                    opt.hidden = !match;
+                    opt.disabled = !match;
+                });
+            }
+        }
+        syncCascadingOptions();
+
+        if (divisionSelect) {
+            divisionSelect.addEventListener('change', function () {
+                if (districtSelect) districtSelect.value = '';
+                if (upazilaSelect) upazilaSelect.value = '';
+                syncCascadingOptions();
+                filterForm?.submit();
+            });
+        }
+        if (districtSelect) {
+            districtSelect.addEventListener('change', function () {
+                if (upazilaSelect) upazilaSelect.value = '';
+                syncCascadingOptions();
+                filterForm?.submit();
+            });
+        }
+
+        document.querySelectorAll('.union-auto-filter').forEach(el => {
+            if (el === divisionSelect || el === districtSelect) return;
+            el.addEventListener('change', () => filterForm?.submit());
+        });
+
+        if (clearSearchBtn && searchInput && filterForm) {
+            clearSearchBtn.addEventListener('click', () => {
+                searchInput.value = '';
+                filterForm.submit();
+            });
+        }
+    })();
+
     // Scroll to top handled globally by script.js
 
     // Delete union with SweetAlert confirmation

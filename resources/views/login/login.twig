@@ -3,7 +3,7 @@
 <head>
     <!-- Basic Page Info -->
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{{ title|default('স্মার্ট ইউনিয়ন পরিষদ অ্যাডমিন') }}</title>
 
     {# ✅ CSRF Token Meta Tags #}
@@ -48,7 +48,7 @@
         {# ✅ Static messages from server #}
         {% if message %}
         <div class="alert alert-{{ message_type|default('info') }}" role="alert">
-            {{ message|raw }}
+            {{ message }}
         </div>
         {% endif %}
 

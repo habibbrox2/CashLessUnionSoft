@@ -22,7 +22,7 @@ function sonod_address(
 
     // Ensure valid address type
     if (!in_array($address_type, ['present', 'permanent', 'business'])) {
-        echo "Invalid address type. It must be 'present', 'permanent', or 'business'.";
+        error_log("Invalid address type: " . $address_type);
         return null;
     }
 
@@ -60,12 +60,12 @@ function sonod_address(
                 $stmt->close();
                 return $address_id;
             } else {
-                echo "Error executing update query: " . $stmt->error;
+                error_log("Address update execute error: " . $stmt->error);
                 $stmt->close();
                 return null;
             }
         } else {
-            echo "Error preparing update statement: " . $mysqli->error;
+            error_log("Address update prepare error: " . $mysqli->error);
             return null;
         }
     } else {
@@ -94,12 +94,12 @@ function sonod_address(
                 $stmt->close();
                 return $new_id;
             } else {
-                echo "Error executing insert query: " . $stmt->error;
+                error_log("Address insert execute error: " . $stmt->error);
                 $stmt->close();
                 return null;
             }
         } else {
-            echo "Error preparing insert statement: " . $mysqli->error;
+            error_log("Address insert prepare error: " . $mysqli->error);
             return null;
         }
     }

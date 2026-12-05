@@ -231,8 +231,8 @@ if (!function_exists('bdris_curl_get')) {
                 'Referer: https://everify.bdris.gov.bd/',
                 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
             ],
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_SSL_VERIFYHOST => 0
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2
         ]);
         $res = curl_exec($ch);
         $err = curl_error($ch);
@@ -265,8 +265,8 @@ if (!function_exists('bdris_curl_post_raw')) {
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => $body,
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_SSL_VERIFYHOST => 0
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2
         ]);
         $res = curl_exec($ch);
         $err = curl_error($ch);
@@ -666,8 +666,8 @@ if (!function_exists('bdris_fetch_death_data')) {
                 'Referer: https://everify.bdris.gov.bd/UDRNVerification/Search',
                 'User-Agent: Mozilla/5.0'
             ],
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_SSL_VERIFYHOST => 0
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2
         ]);
 
         $html = curl_exec($ch);
