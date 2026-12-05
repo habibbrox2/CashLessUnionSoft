@@ -1,8 +1,6 @@
-name: Deploy to Shared Hosting
+﻿name: Deploy to Shared Hosting
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -127,12 +125,14 @@ jobs:
           fi
           echo 'Only the tracked .env.example template is present.'
 
+
       - name: Report working tree status
         run: git status --short
 
   deploy:
     if: github.event_name != 'pull_request'
     name: Deploy to Shared Hosting
+    if: github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
     environment:
