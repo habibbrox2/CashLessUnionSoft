@@ -11,14 +11,14 @@ if (!function_exists('getMcpEnvValue')) {
      */
     function getMcpEnvValue(string $key, string $default = ''): string
     {
-        if (isset($_ENV[$key]) && $_ENV[$key] !== '') {
+        if (isset($_ENV[$key]) && is_scalar($_ENV[$key]) && (string)$_ENV[$key] !== '') {
             return (string)$_ENV[$key];
         }
-        if (isset($_SERVER[$key]) && $_SERVER[$key] !== '') {
+        if (isset($_SERVER[$key]) && is_scalar($_SERVER[$key]) && (string)$_SERVER[$key] !== '') {
             return (string)$_SERVER[$key];
         }
         $val = getenv($key);
-        return ($val !== false && $val !== '') ? (string)$val : $default;
+        return ($val !== false && is_scalar($val) && (string)$val !== '') ? (string)$val : $default;
     }
 }
 
