@@ -465,7 +465,7 @@ $router->get('/.well-known/oauth-authorization-server', function () use ($resolv
         'registration_endpoint'                 => $base . '/oauth/register',
         'response_types_supported'              => ['code'],
         'grant_types_supported'                 => ['authorization_code', 'refresh_token'],
-        'token_endpoint_auth_methods_supported' => ['none', 'client_secret_post'],
+        'token_endpoint_auth_methods_supported' => ['none'],
         'code_challenge_methods_supported'      => ['S256'],
         'scopes_supported'                      => ['mcp:tools'],
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
@@ -569,6 +569,11 @@ $router->post('/oauth/authorize', function () use ($renderOauthAuthorizePage, $m
     $clientId = trim((string)($_POST['client_id'] ?? ''));
     $redirectUri = trim((string)($_POST['redirect_uri'] ?? ''));
     $state = (string)($_POST['state'] ?? '');
+    if (strlen($state) > 512) {
+        http_response_code(400);
+        echo 'Invalid state parameter.';
+        return;
+    }
     $challenge = trim((string)($_POST['code_challenge'] ?? ''));
     $method = trim((string)($_POST['code_challenge_method'] ?? ''));
     $scope = trim((string)($_POST['scope'] ?? 'mcp:tools'));
