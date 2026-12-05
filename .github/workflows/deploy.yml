@@ -1,8 +1,6 @@
 ﻿name: Deploy to Shared Hosting
 
 on:
-  pull_request:
-    branches: [main]
   workflow_dispatch:
     inputs:
       environment:
@@ -132,7 +130,6 @@ jobs:
   deploy:
     if: github.event_name != 'pull_request'
     name: Deploy to Shared Hosting
-    if: github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
     environment:
