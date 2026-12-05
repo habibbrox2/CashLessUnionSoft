@@ -37,6 +37,18 @@ jobs:
           ini-values: memory_limit=256M
           coverage: none
 
+      - name: Set up Node.js for MCP server tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build and test Remote MCP server
+        working-directory: mcp-server
+        run: |
+          npm install --no-audit --no-fund --no-package-lock
+          npm run build
+          npm test
+
       - name: Validate Composer configuration
         run: composer validate --strict
 
