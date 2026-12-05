@@ -27,6 +27,25 @@ jobs:
   test:
     name: Test & Lint
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: mcp_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      MCP_TEST_DB_HOST: 127.0.0.1
+      MCP_TEST_DB_PORT: 3306
+      MCP_TEST_DB_USER: root
+      MCP_TEST_DB_PASSWORD: root
+      MCP_TEST_DB_NAME: mcp_test
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -35,7 +54,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
-          extensions: mbstring, pdo_mysql, json, curl, openssl, gd, zip, intl, bcmath
+          extensions: mbstring, mysqli, pdo_mysql, json, curl, openssl, gd, zip, intl, bcmath
           ini-values: memory_limit=256M
           coverage: none
 
@@ -64,6 +83,12 @@ jobs:
 
       - name: Install test dependencies
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Apply MCP OAuth integration-test schema
+        run: mysql --host=127.0.0.1 --port=3306 --user=root --password=root mcp_test < database/migrations/20261206_create_mcp_oauth_tables.sql
+
+      - name: Run PHPUnit unit and security tests
+        run: vendor/bin/phpunit --bootstrap tests/bootstrap.php tests
 
       - name: Lint PHP files
         shell: bash

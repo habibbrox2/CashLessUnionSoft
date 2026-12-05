@@ -11,6 +11,9 @@ global $mysqli, $twig, $router;
 $mcpAppService = new ApplicationService($mysqli);
 $mcpAppManager = $mcpAppService->getAppManager();
 
+require_once __DIR__ . '/../../Services/McpOAuthService.php';
+$mcpOAuthService = new McpOAuthService(new McpMysqliOAuthStore($mysqli), getMcpSigningSecret());
+
 /**
  * Parse JSON request body or fallback to $_POST.
  */
@@ -462,36 +465,37 @@ $router->get('/.well-known/oauth-authorization-server', function () use ($resolv
         'registration_endpoint'                 => $base . '/oauth/register',
         'response_types_supported'              => ['code'],
         'grant_types_supported'                 => ['authorization_code', 'refresh_token'],
-        'token_endpoint_auth_methods_supported' => ['none', 'client_secret_post'],
+        'token_endpoint_auth_methods_supported' => ['none'],
         'code_challenge_methods_supported'      => ['S256'],
         'scopes_supported'                      => ['mcp:tools'],
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 });
 
-$router->post('/oauth/register', function () use ($parseMcpPayload) {
-    $payload = $parseMcpPayload();
-    $redirectUris = is_array($payload['redirect_uris'] ?? null) ? $payload['redirect_uris'] : [];
-    $clientName = sanitize_input((string)($payload['client_name'] ?? 'MCP Client'));
-
-    if (empty($redirectUris)) {
-        http_response_code(400);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['error' => 'invalid_client_metadata', 'error_description' => 'redirect_uris is required.']);
-        return;
-    }
-
-    $clientId = 'mcp_client_' . bin2hex(random_bytes(12));
-    http_response_code(201);
+$router->post('/oauth/register', function () use ($parseMcpPayload, $mcpOAuthService) {
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode([
-        'client_id'                  => $clientId,
-        'client_id_issued_at'        => time(),
-        'client_name'                => $clientName,
-        'redirect_uris'              => array_values($redirectUris),
-        'grant_types'                => ['authorization_code', 'refresh_token'],
-        'response_types'             => ['code'],
-        'token_endpoint_auth_method' => 'none',
-    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    try {
+        $payload = $parseMcpPayload();
+        $redirectUris = is_array($payload['redirect_uris'] ?? null) ? $payload['redirect_uris'] : [];
+        $clientName = sanitize_input((string)($payload['client_name'] ?? 'MCP Client'));
+        $client = $mcpOAuthService->registerClient($clientName, $redirectUris);
+        http_response_code(201);
+        echo json_encode([
+            'client_id' => $client['client_id'],
+            'client_id_issued_at' => time(),
+            'client_name' => $client['client_name'],
+            'redirect_uris' => $client['redirect_uris'],
+            'grant_types' => ['authorization_code', 'refresh_token'],
+            'response_types' => ['code'],
+            'token_endpoint_auth_method' => 'none',
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(['error' => 'invalid_client_metadata', 'error_description' => $e->getMessage()]);
+    } catch (Throwable $e) {
+        error_log('MCP OAuth client registration failed: ' . $e->getMessage());
+        http_response_code(500);
+        echo json_encode(['error' => 'server_error']);
+    }
 });
 
 $renderOauthAuthorizePage = function (array $params, string $errorMsg = '') {
@@ -541,132 +545,89 @@ $renderOauthAuthorizePage = function (array $params, string $errorMsg = '') {
 </html>";
 };
 
-$router->get('/oauth/authorize', function () use ($renderOauthAuthorizePage) {
+$router->get('/oauth/authorize', function () use ($renderOauthAuthorizePage, $mcpOAuthService) {
     $clientId = trim((string)($_GET['client_id'] ?? ''));
     $redirectUri = trim((string)($_GET['redirect_uri'] ?? ''));
-    if ($clientId === '' || $redirectUri === '') {
+    if ($clientId === '' || $redirectUri === '' || !$mcpOAuthService->isRegisteredRedirect($clientId, $redirectUri)) {
         http_response_code(400);
-        echo 'Missing client_id or redirect_uri.';
+        echo 'Invalid client_id or redirect_uri.';
+        return;
+    }
+    $challenge = (string)($_GET['code_challenge'] ?? '');
+    $method = (string)($_GET['code_challenge_method'] ?? '');
+    if ($method !== 'S256' || !preg_match('/^[A-Za-z0-9_-]{43}$/', $challenge)) {
+        http_response_code(400);
+        echo 'PKCE S256 is required.';
         return;
     }
     $renderOauthAuthorizePage($_GET);
 });
 
-$router->post('/oauth/authorize', function () use ($renderOauthAuthorizePage) {
+$router->post('/oauth/authorize', function () use ($renderOauthAuthorizePage, $mcpOAuthService) {
     $expected = getMcpEnvValue('MCP_API_TOKEN');
     $providedKey = trim((string)($_POST['access_key'] ?? ''));
     $clientId = trim((string)($_POST['client_id'] ?? ''));
     $redirectUri = trim((string)($_POST['redirect_uri'] ?? ''));
     $state = (string)($_POST['state'] ?? '');
-    $codeChallenge = trim((string)($_POST['code_challenge'] ?? ''));
-    $codeChallengeMethod = trim((string)($_POST['code_challenge_method'] ?? 'S256'));
-    $scope = trim((string)($_POST['scope'] ?? 'mcp:tools'));
-
-    if ($clientId === '' || $redirectUri === '') {
+    if (strlen($state) > 512) {
         http_response_code(400);
-        echo 'Missing client_id or redirect_uri.';
+        echo 'Invalid state parameter.';
         return;
     }
+    $challenge = trim((string)($_POST['code_challenge'] ?? ''));
+    $method = trim((string)($_POST['code_challenge_method'] ?? ''));
+    $scope = trim((string)($_POST['scope'] ?? 'mcp:tools'));
 
     if ($expected === '' || $providedKey === '' || !hash_equals($expected, $providedKey)) {
         http_response_code(401);
         $renderOauthAuthorizePage($_POST, 'ভুল MCP API Token! অনুগ্রহ করে সঠিক টোকেন দিন।');
         return;
     }
-
-    $code = createSignedMcpPayload([
-        'typ' => 'code',
-        'cid' => $clientId,
-        'uri' => $redirectUri,
-        'cc'  => $codeChallenge,
-        'ccm' => $codeChallengeMethod,
-        'scp' => $scope,
-        'exp' => time() + 300,
-    ]);
-
-    $sep = strpos($redirectUri, '?') === false ? '?' : '&';
-    $location = $redirectUri . $sep . http_build_query(array_filter([
-        'code'  => $code,
-        'state' => $state !== '' ? $state : null,
-    ], static fn ($v) => $v !== null));
-
-    header('Location: ' . $location, true, 302);
+    try {
+        $code = $mcpOAuthService->issueAuthorizationCode($clientId, $redirectUri, $challenge, $method, $scope);
+        $query = ['code' => $code];
+        if ($state !== '') $query['state'] = $state;
+        header('Location: ' . $redirectUri . (str_contains($redirectUri, '?') ? '&' : '?') . http_build_query($query), true, 302);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        $renderOauthAuthorizePage($_POST, $e->getMessage());
+    } catch (Throwable $e) {
+        error_log('MCP OAuth authorization failed: ' . $e->getMessage());
+        http_response_code(500);
+        echo 'OAuth authorization could not be completed.';
+    }
 });
 
-$router->post('/oauth/token', function () use ($parseMcpPayload) {
+$router->post('/oauth/token', function () use ($parseMcpPayload, $mcpOAuthService) {
     header('Content-Type: application/json; charset=utf-8');
-    $payload = $parseMcpPayload();
-    $grantType = (string)($payload['grant_type'] ?? '');
-
-    if ($grantType === 'authorization_code') {
-        $code = (string)($payload['code'] ?? '');
-        $redirectUri = (string)($payload['redirect_uri'] ?? '');
-        $clientId = (string)($payload['client_id'] ?? '');
-        $codeVerifier = (string)($payload['code_verifier'] ?? '');
-
-        $claims = verifySignedMcpPayload($code, 'code');
-        if ($claims === null) {
+    try {
+        $payload = $parseMcpPayload();
+        $grantType = (string)($payload['grant_type'] ?? '');
+        if ($grantType === 'authorization_code') {
+            $tokens = $mcpOAuthService->exchangeAuthorizationCode(
+                (string)($payload['code'] ?? ''),
+                (string)($payload['client_id'] ?? ''),
+                (string)($payload['redirect_uri'] ?? ''),
+                (string)($payload['code_verifier'] ?? '')
+            );
+        } elseif ($grantType === 'refresh_token') {
+            $tokens = $mcpOAuthService->refresh(
+                (string)($payload['refresh_token'] ?? ''),
+                (string)($payload['client_id'] ?? '')
+            );
+        } else {
             http_response_code(400);
-            echo json_encode(['error' => 'invalid_grant', 'error_description' => 'Invalid or expired authorization code.']);
+            echo json_encode(['error' => 'unsupported_grant_type']);
             return;
         }
-        if ($clientId !== '' && ($claims['cid'] ?? '') !== $clientId) {
-            http_response_code(400);
-            echo json_encode(['error' => 'invalid_grant', 'error_description' => 'client_id mismatch.']);
-            return;
-        }
-        if ($redirectUri !== '' && ($claims['uri'] ?? '') !== $redirectUri) {
-            http_response_code(400);
-            echo json_encode(['error' => 'invalid_grant', 'error_description' => 'redirect_uri mismatch.']);
-            return;
-        }
-        if (!empty($claims['cc']) && !verifyPkceS256($codeVerifier, (string)$claims['cc'])) {
-            http_response_code(400);
-            echo json_encode(['error' => 'invalid_grant', 'error_description' => 'PKCE verification failed.']);
-            return;
-        }
-
-        $now = time();
-        $scope = (string)($claims['scp'] ?? 'mcp:tools');
-        $cid = (string)($claims['cid'] ?? '');
-        $accessToken = createSignedMcpPayload(['typ' => 'access', 'cid' => $cid, 'scp' => $scope, 'exp' => $now + 86400]);
-        $refreshToken = createSignedMcpPayload(['typ' => 'refresh', 'cid' => $cid, 'scp' => $scope, 'exp' => $now + 2592000]);
-
-        echo json_encode([
-            'access_token'  => $accessToken,
-            'token_type'    => 'Bearer',
-            'expires_in'    => 86400,
-            'refresh_token' => $refreshToken,
-            'scope'         => $scope,
-        ]);
-        return;
+        echo json_encode($tokens, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(['error' => 'invalid_grant', 'error_description' => $e->getMessage()]);
+    } catch (Throwable $e) {
+        error_log('MCP OAuth token exchange failed: ' . $e->getMessage());
+        http_response_code(500);
+        echo json_encode(['error' => 'server_error']);
     }
-
-    if ($grantType === 'refresh_token') {
-        $refresh = (string)($payload['refresh_token'] ?? '');
-        $claims = verifySignedMcpPayload($refresh, 'refresh');
-        if ($claims === null) {
-            http_response_code(400);
-            echo json_encode(['error' => 'invalid_grant', 'error_description' => 'Invalid or expired refresh token.']);
-            return;
-        }
-
-        $now = time();
-        $scope = (string)($claims['scp'] ?? 'mcp:tools');
-        $cid = (string)($claims['cid'] ?? '');
-        $accessToken = createSignedMcpPayload(['typ' => 'access', 'cid' => $cid, 'scp' => $scope, 'exp' => $now + 86400]);
-        $newRefresh = createSignedMcpPayload(['typ' => 'refresh', 'cid' => $cid, 'scp' => $scope, 'exp' => $now + 2592000]);
-
-        echo json_encode([
-            'access_token'  => $accessToken,
-            'token_type'    => 'Bearer',
-            'expires_in'    => 86400,
-            'refresh_token' => $newRefresh,
-            'scope'         => $scope,
-        ]);
-        return;
-    }
-
-    http_response_code(400);
-    echo json_encode(['error' => 'unsupported_grant_type']);
 });
+

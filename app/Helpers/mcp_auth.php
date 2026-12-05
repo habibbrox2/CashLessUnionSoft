@@ -137,7 +137,8 @@ if (!function_exists('verifyPkceS256')) {
      */
     function verifyPkceS256(string $codeVerifier, string $codeChallenge): bool
     {
-        if ($codeVerifier === '' || $codeChallenge === '') {
+        if (!preg_match('/^[A-Za-z0-9._~-]{43,128}$/', $codeVerifier)
+            || !preg_match('/^[A-Za-z0-9_-]{43}$/', $codeChallenge)) {
             return false;
         }
 
