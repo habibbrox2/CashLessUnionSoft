@@ -38,7 +38,111 @@ if (!function_exists('isMcpApiRequest')) {
         return $normalized === '/mcp'
             || strpos($normalized, '/mcp/') === 0
             || $normalized === '/api/mcp'
-            || strpos($normalized, '/api/mcp/') === 0;
+            || strpos($normalized, '/api/mcp/') === 0
+            || $normalized === '/oauth/register'
+            || $normalized === '/oauth/token';
+    }
+}
+
+if (!function_exists('mcpBase64UrlEncode')) {
+    function mcpBase64UrlEncode(string $data): string
+    {
+        return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+    }
+}
+
+if (!function_exists('mcpBase64UrlDecode')) {
+    function mcpBase64UrlDecode(string $data): ?string
+    {
+        $remainder = strlen($data) % 4;
+        if ($remainder > 0) {
+            $data .= str_repeat('=', 4 - $remainder);
+        }
+        $decoded = base64_decode(strtr($data, '-_', '+/'), true);
+        return $decoded === false ? null : $decoded;
+    }
+}
+
+if (!function_exists('createSignedMcpPayload')) {
+    /**
+     * Create a stateless HMAC-SHA256 signed token (for OAuth auth codes, access tokens, refresh tokens).
+     */
+    function createSignedMcpPayload(array $claims, ?string $secret = null): string
+    {
+        $key = getMcpSigningSecret($secret);
+        if ($key === '') {
+            return '';
+        }
+
+        $json = json_encode($claims, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($json === false) {
+            return '';
+        }
+
+        $payloadB64 = mcpBase64UrlEncode($json);
+        $sigB64 = mcpBase64UrlEncode(hash_hmac('sha256', $payloadB64, $key, true));
+
+        return $payloadB64 . '.' . $sigB64;
+    }
+}
+
+if (!function_exists('verifySignedMcpPayload')) {
+    /**
+     * Verify a stateless HMAC-SHA256 signed token and return its claims if valid and unexpired.
+     */
+    function verifySignedMcpPayload(string $token, string $expectedType, ?string $secret = null, ?int $now = null): ?array
+    {
+        $key = getMcpSigningSecret($secret);
+        if ($key === '' || strpos($token, '.') === false) {
+            return null;
+        }
+
+        $parts = explode('.', $token, 2);
+        if (count($parts) !== 2 || $parts[0] === '' || $parts[1] === '') {
+            return null;
+        }
+
+        [$payloadB64, $sigB64] = $parts;
+        $expectedSig = mcpBase64UrlEncode(hash_hmac('sha256', $payloadB64, $key, true));
+        if (!hash_equals($expectedSig, $sigB64)) {
+            return null;
+        }
+
+        $json = mcpBase64UrlDecode($payloadB64);
+        if ($json === null) {
+            return null;
+        }
+
+        $claims = json_decode($json, true);
+        if (!is_array($claims)) {
+            return null;
+        }
+
+        if (($claims['typ'] ?? '') !== $expectedType) {
+            return null;
+        }
+
+        $currentTime = $now ?? time();
+        if (!isset($claims['exp']) || (int)$claims['exp'] < $currentTime) {
+            return null;
+        }
+
+        return $claims;
+    }
+}
+
+if (!function_exists('verifyPkceS256')) {
+    /**
+     * Verify OAuth 2.1 PKCE S256 code_verifier against code_challenge.
+     */
+    function verifyPkceS256(string $codeVerifier, string $codeChallenge): bool
+    {
+        if ($codeVerifier === '' || $codeChallenge === '') {
+            return false;
+        }
+
+        $computed = mcpBase64UrlEncode(hash('sha256', $codeVerifier, true));
+        return hash_equals($codeChallenge, $computed);
     }
 }
 
@@ -65,7 +169,7 @@ if (!function_exists('verifyMcpToken')) {
     /**
      * Verify a Bearer token against MCP_API_TOKEN using constant-time comparison.
      */
-    function verifyMcpToken(?string $token = null, ?string $expectedToken = null): bool
+    function verifyMcpToken(?string $token = null, ?string $expectedToken = null, ?string $signingSecret = null): bool
     {
         $expected = $expectedToken ?? getMcpEnvValue('MCP_API_TOKEN');
         $provided = $token ?? extractBearerToken();
@@ -74,15 +178,20 @@ if (!function_exists('verifyMcpToken')) {
             return false;
         }
 
-        return hash_equals($expected, $provided);
+        if (hash_equals($expected, $provided)) {
+            return true;
+        }
+
+        // Also accept stateless OAuth 2.1 access tokens issued by /oauth/token
+        return verifySignedMcpPayload($provided, 'access', $signingSecret) !== null;
     }
 }
 
 if (!function_exists('requireMcpAuth')) {
     /**
-     * Enforce Bearer token authentication for /api/mcp/* routes.
+     * Enforce Bearer token authentication for /mcp and /api/mcp/* routes.
      */
-    function requireMcpAuth(): void
+    function requireMcpAuth(?string $resourceMetadataUrl = null): void
     {
         $expected = getMcpEnvValue('MCP_API_TOKEN');
         if ($expected === '') {
@@ -90,6 +199,11 @@ if (!function_exists('requireMcpAuth')) {
         }
 
         if (!verifyMcpToken(null, $expected)) {
+            if ($resourceMetadataUrl !== null && $resourceMetadataUrl !== '') {
+                header('WWW-Authenticate: Bearer resource_metadata="' . $resourceMetadataUrl . '"');
+            } else {
+                header('WWW-Authenticate: Bearer');
+            }
             respondError('Unauthorized: Invalid or missing MCP API token.', 401);
         }
     }

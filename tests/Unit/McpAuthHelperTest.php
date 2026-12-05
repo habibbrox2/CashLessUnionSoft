@@ -13,6 +13,8 @@ final class McpAuthHelperTest extends TestCase
         $this->assertTrue(isMcpApiRequest('/api/mcp/health'));
         $this->assertTrue(isMcpApiRequest('/api/mcp/applications/nagorik/apply?foo=bar'));
         $this->assertTrue(isMcpApiRequest('/api/mcp'));
+        $this->assertTrue(isMcpApiRequest('/oauth/register'));
+        $this->assertTrue(isMcpApiRequest('/oauth/token'));
 
         $this->assertFalse(isMcpApiRequest('/applications/nagorik/apply'));
         $this->assertFalse(isMcpApiRequest('/api/v2/applications/search'));
@@ -51,5 +53,32 @@ final class McpAuthHelperTest extends TestCase
         $this->assertStringStartsWith('https://example.com/api/mcp/certificates/download/nagorik/english/SN-2026-001?', $url);
         $this->assertStringContainsString('expires=' . $expiresAt, $url);
         $this->assertStringContainsString('token=', $url);
+    }
+
+    public function testOAuthSignedTokensAndPkceS256(): void
+    {
+        $secret = 'oauth-test-secret';
+        $now = time();
+        $verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+        $challenge = mcpBase64UrlEncode(hash('sha256', $verifier, true));
+
+        $this->assertTrue(verifyPkceS256($verifier, $challenge));
+        $this->assertFalse(verifyPkceS256('wrong-verifier', $challenge));
+
+        $access = createSignedMcpPayload([
+            'typ' => 'access',
+            'cid' => 'mcp_client_123',
+            'scp' => 'mcp:tools',
+            'exp' => $now + 3600,
+        ], $secret);
+
+        $this->assertNotSame('', $access);
+        $claims = verifySignedMcpPayload($access, 'access', $secret, $now);
+        $this->assertSame('mcp_client_123', $claims['cid'] ?? null);
+        $this->assertNull(verifySignedMcpPayload($access, 'refresh', $secret, $now));
+        $this->assertNull(verifySignedMcpPayload($access, 'access', $secret, $now + 4000));
+
+        // verifyMcpToken should accept OAuth access tokens signed with signingSecret
+        $this->assertTrue(verifyMcpToken($access, 'static-token', $secret));
     }
 }
