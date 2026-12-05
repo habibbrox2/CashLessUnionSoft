@@ -171,6 +171,7 @@ final class McpOAuthService
 
     public function exchangeAuthorizationCode(string $code, string $clientId, string $redirectUri, string $verifier): array
     {
+        $this->assertSigningSecret();
         if ($code === '' || strlen($code) > 256 || $clientId === '' || $redirectUri === '') throw new InvalidArgumentException('code, client_id and redirect_uri are required.');
         $record = $this->store->consumeAuthorizationCode(hash('sha256', $code));
         if ($record === null) throw new InvalidArgumentException('Invalid, expired, or already-used authorization code.');
@@ -181,6 +182,7 @@ final class McpOAuthService
 
     public function refresh(string $refreshToken, string $clientId): array
     {
+        $this->assertSigningSecret();
         if ($refreshToken === '' || strlen($refreshToken) > 256 || $clientId === '') throw new InvalidArgumentException('refresh_token and client_id are required.');
         $newRefresh = mcpBase64UrlEncode(random_bytes(32));
         $record = $this->store->rotateRefreshToken(hash('sha256', $refreshToken), hash('sha256', $newRefresh), $clientId, time() + self::REFRESH_TTL, time());
@@ -197,8 +199,14 @@ final class McpOAuthService
         return $this->tokenResponse($clientId, $scope, $refresh);
     }
 
+    private function assertSigningSecret(): void
+    {
+        if ($this->signingSecret === '') throw new RuntimeException('MCP OAuth signing secret is not configured.');
+    }
+
     private function tokenResponse(string $clientId, string $scope, string $refresh): array
     {
+        $this->assertSigningSecret();
         $now = time();
         $access = createSignedMcpPayload(['typ' => 'access', 'cid' => $clientId, 'scp' => $scope, 'iat' => $now, 'exp' => $now + self::ACCESS_TTL], $this->signingSecret);
         if ($access === '') throw new RuntimeException('MCP signing secret is not configured.');
