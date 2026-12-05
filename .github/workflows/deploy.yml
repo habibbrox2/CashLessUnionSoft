@@ -1,4 +1,4 @@
-name: Deploy to Shared Hosting
+﻿name: Deploy to Shared Hosting
 
 on:
   workflow_dispatch:
@@ -122,6 +122,7 @@ jobs:
             exit 1
           fi
           echo 'Only the tracked .env.example template is present.'
+
 
       - name: Report working tree status
         run: git status --short
