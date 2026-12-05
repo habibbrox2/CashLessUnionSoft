@@ -158,10 +158,13 @@ if (!function_exists('handleMcpJsonRpcRequest')) {
 
         switch ($method) {
             case 'initialize':
+                $requestedVersion = (string)($params['protocolVersion'] ?? '2025-03-26');
+                $supportedVersions = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
+                $negotiatedVersion = in_array($requestedVersion, $supportedVersions, true) ? $requestedVersion : '2025-03-26';
                 return [
                     'httpStatus' => 200,
                     'body' => mcpJsonRpcResult($id, [
-                        'protocolVersion' => '2025-03-26',
+                        'protocolVersion' => $negotiatedVersion,
                         'capabilities' => [
                             'tools' => (object)[],
                         ],
