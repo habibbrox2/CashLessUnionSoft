@@ -1,0 +1,200 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Persistent OAuth 2.1 primitives for the PHP MCP endpoint.
+ * Authorization codes and refresh tokens are opaque, hashed at rest and single-use.
+ */
+
+interface McpOAuthStore
+{
+    public function registerClient(string $clientId, string $name, array $redirectUris): void;
+    public function findClient(string $clientId): ?array;
+    public function saveAuthorizationCode(string $hash, array $record): void;
+    public function consumeAuthorizationCode(string $hash): ?array;
+    public function saveRefreshToken(string $hash, array $record): void;
+    public function rotateRefreshToken(string $oldHash, string $newHash, int $now): ?array;
+}
+
+final class McpMysqliOAuthStore implements McpOAuthStore
+{
+    public function __construct(private mysqli $db) {}
+
+    public function registerClient(string $clientId, string $name, array $redirectUris): void
+    {
+        $json = json_encode(array_values($redirectUris), JSON_THROW_ON_ERROR);
+        $stmt = $this->db->prepare('INSERT INTO mcp_oauth_clients (client_id, client_name, redirect_uris, created_at) VALUES (?, ?, ?, UTC_TIMESTAMP())');
+        $stmt->bind_param('sss', $clientId, $name, $json);
+        $stmt->execute();
+        $stmt->close();
+    }
+
+    public function findClient(string $clientId): ?array
+    {
+        $stmt = $this->db->prepare('SELECT client_id, client_name, redirect_uris FROM mcp_oauth_clients WHERE client_id = ? LIMIT 1');
+        $stmt->bind_param('s', $clientId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc() ?: null;
+        $stmt->close();
+        if ($row === null) return null;
+        $uris = json_decode((string)$row['redirect_uris'], true);
+        $row['redirect_uris'] = is_array($uris) ? $uris : [];
+        return $row;
+    }
+
+    public function saveAuthorizationCode(string $hash, array $record): void
+    {
+        $stmt = $this->db->prepare('INSERT INTO mcp_oauth_codes (code_hash, client_id, redirect_uri, code_challenge, scope, expires_at, created_at) VALUES (?, ?, ?, ?, ?, FROM_UNIXTIME(?), UTC_TIMESTAMP())');
+        $stmt->bind_param('sssssi', $hash, $record['client_id'], $record['redirect_uri'], $record['code_challenge'], $record['scope'], $record['expires_at']);
+        $stmt->execute();
+        $stmt->close();
+    }
+
+    public function consumeAuthorizationCode(string $hash): ?array
+    {
+        $this->db->begin_transaction();
+        try {
+            $stmt = $this->db->prepare('SELECT client_id, redirect_uri, code_challenge, scope, UNIX_TIMESTAMP(expires_at) AS expires_at FROM mcp_oauth_codes WHERE code_hash = ? AND expires_at >= UTC_TIMESTAMP() LIMIT 1 FOR UPDATE');
+            $stmt->bind_param('s', $hash);
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_assoc() ?: null;
+            $stmt->close();
+            if ($row === null) {
+                $this->db->rollback();
+                return null;
+            }
+            $delete = $this->db->prepare('DELETE FROM mcp_oauth_codes WHERE code_hash = ?');
+            $delete->bind_param('s', $hash);
+            $delete->execute();
+            $deleted = $delete->affected_rows;
+            $delete->close();
+            $this->db->commit();
+            return $deleted === 1 ? $row : null;
+        } catch (Throwable $e) {
+            $this->db->rollback();
+            throw $e;
+        }
+    }
+
+    public function saveRefreshToken(string $hash, array $record): void
+    {
+        $stmt = $this->db->prepare('INSERT INTO mcp_oauth_refresh_tokens (token_hash, client_id, scope, expires_at, created_at) VALUES (?, ?, ?, FROM_UNIXTIME(?), UTC_TIMESTAMP())');
+        $stmt->bind_param('sssi', $hash, $record['client_id'], $record['scope'], $record['expires_at']);
+        $stmt->execute();
+        $stmt->close();
+    }
+
+    public function rotateRefreshToken(string $oldHash, string $newHash, int $now): ?array
+    {
+        $this->db->begin_transaction();
+        try {
+            $stmt = $this->db->prepare('SELECT client_id, scope, UNIX_TIMESTAMP(expires_at) AS expires_at FROM mcp_oauth_refresh_tokens WHERE token_hash = ? AND expires_at >= FROM_UNIXTIME(?) LIMIT 1 FOR UPDATE');
+            $stmt->bind_param('si', $oldHash, $now);
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_assoc() ?: null;
+            $stmt->close();
+            if ($row === null) {
+                $this->db->rollback();
+                return null;
+            }
+            $delete = $this->db->prepare('DELETE FROM mcp_oauth_refresh_tokens WHERE token_hash = ?');
+            $delete->bind_param('s', $oldHash);
+            $delete->execute();
+            $deleted = $delete->affected_rows;
+            $delete->close();
+            if ($deleted !== 1) {
+                $this->db->rollback();
+                return null;
+            }
+            $this->db->commit();
+            return $row;
+        } catch (Throwable $e) {
+            $this->db->rollback();
+            throw $e;
+        }
+    }
+}
+
+final class McpOAuthService
+{
+    private const CODE_TTL = 300;
+    private const ACCESS_TTL = 3600;
+    private const REFRESH_TTL = 2592000;
+
+    public function __construct(private McpOAuthStore $store, private string $signingSecret) {}
+
+    public static function isValidRedirectUri(string $uri): bool
+    {
+        if ($uri === '' || strlen($uri) > 2048 || preg_match('/[\x00-\x20\x7f]/', $uri)) return false;
+        $parts = parse_url($uri);
+        if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) return false;
+        if (isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment'])) return false;
+        $scheme = strtolower($parts['scheme']);
+        $host = strtolower($parts['host']);
+        return $scheme === 'https' || ($scheme === 'http' && in_array($host, ['localhost', '127.0.0.1', '[::1]', '::1'], true));
+    }
+
+    public function registerClient(string $name, array $redirectUris): array
+    {
+        if ($redirectUris === [] || count($redirectUris) > 10) throw new InvalidArgumentException('redirect_uris must contain between 1 and 10 URIs.');
+        foreach ($redirectUris as $uri) {
+            if (!is_string($uri) || !self::isValidRedirectUri($uri)) throw new InvalidArgumentException('Every redirect URI must be HTTPS, except loopback HTTP, and contain no fragment or userinfo.');
+        }
+        $clientId = 'mcp_client_' . bin2hex(random_bytes(16));
+        $this->store->registerClient($clientId, mb_substr(trim($name) ?: 'MCP Client', 0, 100), array_values(array_unique($redirectUris)));
+        return ['client_id' => $clientId, 'client_name' => trim($name) ?: 'MCP Client', 'redirect_uris' => array_values(array_unique($redirectUris))];
+    }
+
+    public function issueAuthorizationCode(string $clientId, string $redirectUri, string $challenge, string $method, string $scope): string
+    {
+        $client = $this->store->findClient($clientId);
+        if ($client === null || !in_array($redirectUri, $client['redirect_uris'], true)) throw new InvalidArgumentException('Unregistered client or redirect_uri mismatch.');
+        if ($method !== 'S256' || !preg_match('/^[A-Za-z0-9_-]{43}$/', $challenge)) throw new InvalidArgumentException('PKCE S256 code_challenge is required.');
+        if ($scope !== 'mcp:tools') throw new InvalidArgumentException('Unsupported scope.');
+        $code = mcpBase64UrlEncode(random_bytes(32));
+        $this->store->saveAuthorizationCode(hash('sha256', $code), [
+            'client_id' => $clientId, 'redirect_uri' => $redirectUri,
+            'code_challenge' => $challenge, 'scope' => $scope, 'expires_at' => time() + self::CODE_TTL,
+        ]);
+        return $code;
+    }
+
+    public function exchangeAuthorizationCode(string $code, string $clientId, string $redirectUri, string $verifier): array
+    {
+        if ($code === '' || strlen($code) > 256 || $clientId === '' || $redirectUri === '') throw new InvalidArgumentException('code, client_id and redirect_uri are required.');
+        $record = $this->store->consumeAuthorizationCode(hash('sha256', $code));
+        if ($record === null) throw new InvalidArgumentException('Invalid, expired, or already-used authorization code.');
+        if (!hash_equals((string)$record['client_id'], $clientId) || !hash_equals((string)$record['redirect_uri'], $redirectUri)) throw new InvalidArgumentException('client_id or redirect_uri mismatch.');
+        if (!verifyPkceS256($verifier, (string)$record['code_challenge'])) throw new InvalidArgumentException('PKCE verification failed.');
+        return $this->issueTokens($clientId, (string)$record['scope']);
+    }
+
+    public function refresh(string $refreshToken, string $clientId): array
+    {
+        if ($refreshToken === '' || strlen($refreshToken) > 256 || $clientId === '') throw new InvalidArgumentException('refresh_token and client_id are required.');
+        $newRefresh = mcpBase64UrlEncode(random_bytes(32));
+        $record = $this->store->rotateRefreshToken(hash('sha256', $refreshToken), hash('sha256', $newRefresh), time());
+        if ($record === null || !hash_equals((string)$record['client_id'], $clientId)) throw new InvalidArgumentException('Invalid, expired, or replayed refresh token.');
+        $this->store->saveRefreshToken(hash('sha256', $newRefresh), [
+            'client_id' => $clientId, 'scope' => (string)$record['scope'], 'expires_at' => time() + self::REFRESH_TTL,
+        ]);
+        return $this->tokenResponse($clientId, (string)$record['scope'], $newRefresh);
+    }
+
+    private function issueTokens(string $clientId, string $scope): array
+    {
+        $refresh = mcpBase64UrlEncode(random_bytes(32));
+        $this->store->saveRefreshToken(hash('sha256', $refresh), [
+            'client_id' => $clientId, 'scope' => $scope, 'expires_at' => time() + self::REFRESH_TTL,
+        ]);
+        return $this->tokenResponse($clientId, $scope, $refresh);
+    }
+
+    private function tokenResponse(string $clientId, string $scope, string $refresh): array
+    {
+        $now = time();
+        $access = createSignedMcpPayload(['typ' => 'access', 'cid' => $clientId, 'scp' => $scope, 'iat' => $now, 'exp' => $now + self::ACCESS_TTL], $this->signingSecret);
+        if ($access === '') throw new RuntimeException('MCP signing secret is not configured.');
+        return ['access_token' => $access, 'token_type' => 'Bearer', 'expires_in' => self::ACCESS_TTL, 'refresh_token' => $refresh, 'scope' => $scope];
+    }
+}
