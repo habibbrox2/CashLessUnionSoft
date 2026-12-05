@@ -18,7 +18,11 @@ interface McpOAuthStore
 
 final class McpMysqliOAuthStore implements McpOAuthStore
 {
-    public function __construct(private mysqli $db) {}
+    public function __construct(private mysqli $db)
+    {
+        // All DATETIME expiry values are stored and compared in UTC.
+        $this->db->query("SET time_zone = '+00:00'");
+    }
 
     public function registerClient(string $clientId, string $name, array $redirectUris): void
     {
@@ -145,8 +149,10 @@ final class McpOAuthService
             if (!is_string($uri) || !self::isValidRedirectUri($uri)) throw new InvalidArgumentException('Every redirect URI must be HTTPS, except loopback HTTP, and contain no fragment or userinfo.');
         }
         $clientId = 'mcp_client_' . bin2hex(random_bytes(16));
-        $this->store->registerClient($clientId, mb_substr(trim($name) ?: 'MCP Client', 0, 100), array_values(array_unique($redirectUris)));
-        return ['client_id' => $clientId, 'client_name' => trim($name) ?: 'MCP Client', 'redirect_uris' => array_values(array_unique($redirectUris))];
+        $clientName = mb_substr(trim($name) ?: 'MCP Client', 0, 100);
+        $uris = array_values(array_unique($redirectUris));
+        $this->store->registerClient($clientId, $clientName, $uris);
+        return ['client_id' => $clientId, 'client_name' => $clientName, 'redirect_uris' => $uris];
     }
 
     public function isRegisteredRedirect(string $clientId, string $redirectUri): bool
