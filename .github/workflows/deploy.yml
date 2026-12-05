@@ -118,12 +118,24 @@ jobs:
       - name: Create runner environment file
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
+          MCP_API_TOKEN: ${{ secrets.MCP_API_TOKEN }}
+          MCP_SIGNING_SECRET: ${{ secrets.MCP_SIGNING_SECRET }}
+          MCP_DOWNLOAD_TTL: ${{ vars.MCP_DOWNLOAD_TTL || '900' }}
         run: |
           if [ -z "$ENV_FILE" ]; then
             echo 'The ENV_FILE secret is required.'
             exit 1
           fi
-          printf '%s' "$ENV_FILE" > .env
+          printf '%s\n' "$ENV_FILE" > .env
+          if [ -n "$MCP_API_TOKEN" ] && ! grep -q '^MCP_API_TOKEN=' .env; then
+            printf 'MCP_API_TOKEN=%s\n' "$MCP_API_TOKEN" >> .env
+          fi
+          if [ -n "$MCP_SIGNING_SECRET" ] && ! grep -q '^MCP_SIGNING_SECRET=' .env; then
+            printf 'MCP_SIGNING_SECRET=%s\n' "$MCP_SIGNING_SECRET" >> .env
+          fi
+          if ! grep -q '^MCP_DOWNLOAD_TTL=' .env; then
+            printf 'MCP_DOWNLOAD_TTL=%s\n' "$MCP_DOWNLOAD_TTL" >> .env
+          fi
           chmod 600 .env
 
       - name: Create Firebase service account from secret
