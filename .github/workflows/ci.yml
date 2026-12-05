@@ -1,0 +1,89 @@
+name: CI Test
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test & Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, mysqli, pdo_mysql, json, curl, openssl, gd, zip, intl, bcmath
+          ini-values: memory_limit=256M
+          coverage: none
+
+      - name: Set up Node.js for MCP server tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build and test Remote MCP server
+        working-directory: mcp-server
+        run: |
+          npm install --no-audit --no-fund --no-package-lock
+          npm run build
+          npm test
+
+      - name: Validate Composer configuration
+        run: composer validate --strict
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: ${{ runner.os }}-php-${{ hashFiles('**/composer.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-php-
+
+      - name: Install test dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Lint PHP files
+        shell: bash
+        run: |
+          set -euo pipefail
+          find . \
+            -type d \( -name .git -o -name vendor -o -name storage -o -name node_modules \) -prune -o \
+            -type f -name '*.php' -print0 |
+            xargs -0 -r -n 1 php -l
+
+      - name: Check for debug code
+        shell: bash
+        run: |
+          set -euo pipefail
+          matches="$(
+            find . \
+              -type d \( -name .git -o -name vendor -o -name storage -o -name node_modules -o -name scripts \) -prune -o \
+              -type f -name '*.php' -print0 |
+              xargs -0 -r grep -nE '\b(var_dump|dd|dump|print_r)[[:space:]]*\(' || true
+          )"
+          if [[ -n "$matches" ]]; then
+            printf '%s\n' "$matches"
+            echo 'Debug code found.'
+            exit 1
+          fi
+
+      - name: Reject accidental environment files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git ls-files --error-unmatch .env.example >/dev/null
+          env_files="$(find . -maxdepth 1 -type f -name '.env*' ! -name '.env.example' -print)"
+          if [[ -n "$env_files" ]]; then
+            printf 'Unexpected environment files found:\n%s\n' "$env_files"
+            exit 1
+          fi
+          echo 'Only the tracked .env.example template is present.'
+
+      - name: Report working tree status
+        run: git status --short
