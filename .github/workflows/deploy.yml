@@ -3,6 +3,8 @@ name: Deploy to Shared Hosting
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       environment:
@@ -36,6 +38,18 @@ jobs:
           extensions: mbstring, pdo_mysql, json, curl, openssl, gd, zip, intl, bcmath
           ini-values: memory_limit=256M
           coverage: none
+
+      - name: Set up Node.js for MCP server tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build and test Remote MCP server
+        working-directory: mcp-server
+        run: |
+          npm install --no-audit --no-fund --no-package-lock
+          npm run build
+          npm test
 
       - name: Validate Composer configuration
         run: composer validate --strict
@@ -92,6 +106,7 @@ jobs:
         run: git status --short
 
   deploy:
+    if: github.event_name != 'pull_request'
     name: Deploy to Shared Hosting
     needs: test
     runs-on: ubuntu-latest

@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import express, { Request, Response, NextFunction } from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -8,8 +8,9 @@ import { createUnionMcpServer } from './server.js';
 
 const UNION_API_BASE_URL = process.env.UNION_API_BASE_URL || 'http://localhost';
 const MCP_API_TOKEN = process.env.MCP_API_TOKEN || '';
-const MCP_SERVER_AUTH_TOKEN = process.env.MCP_SERVER_AUTH_TOKEN || '';
+const MCP_SERVER_AUTH_TOKEN = process.env.MCP_SERVER_AUTH_TOKEN?.trim() || '';
 const PORT = Number(process.env.PORT || 3100);
+const MIN_AUTH_TOKEN_LENGTH = 32;
 
 const apiClient = new UnionApiClient(UNION_API_BASE_URL, MCP_API_TOKEN);
 
@@ -21,14 +22,14 @@ async function startStdio(): Promise<void> {
 }
 
 function authMiddleware(req: Request, res: Response, next: NextFunction): void {
-  if (!MCP_SERVER_AUTH_TOKEN) {
-    next();
-    return;
-  }
-
   const header = req.headers.authorization || '';
   const match = header.match(/^\s*Bearer\s+(.+)\s*$/i);
-  if (!match || match[1].trim() !== MCP_SERVER_AUTH_TOKEN) {
+  const providedToken = match?.[1]?.trim() || '';
+  const expected = Buffer.from(MCP_SERVER_AUTH_TOKEN);
+  const provided = Buffer.from(providedToken);
+
+  const valid = provided.length === expected.length && timingSafeEqual(provided, expected);
+  if (!valid) {
     res.status(401).json({
       jsonrpc: '2.0',
       error: { code: -32001, message: 'Unauthorized: Invalid or missing MCP server token.' },
@@ -41,8 +42,14 @@ function authMiddleware(req: Request, res: Response, next: NextFunction): void {
 }
 
 async function startHttp(): Promise<void> {
+  if (MCP_SERVER_AUTH_TOKEN.length < MIN_AUTH_TOKEN_LENGTH) {
+    throw new Error(
+      `MCP_SERVER_AUTH_TOKEN is required for HTTP mode and must contain at least ${MIN_AUTH_TOKEN_LENGTH} characters.`,
+    );
+  }
+
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '1mb' }));
 
   const transports = new Map<string, StreamableHTTPServerTransport>();
 
