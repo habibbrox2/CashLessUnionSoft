@@ -94,12 +94,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: mcp-server/package-lock.json
 
       - name: Install MCP server dependencies
         working-directory: mcp-server
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: Build MCP server
         working-directory: mcp-server
