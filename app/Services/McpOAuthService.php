@@ -13,7 +13,7 @@ interface McpOAuthStore
     public function saveAuthorizationCode(string $hash, array $record): void;
     public function consumeAuthorizationCode(string $hash): ?array;
     public function saveRefreshToken(string $hash, array $record): void;
-    public function rotateRefreshToken(string $oldHash, string $newHash, int $now): ?array;
+    public function rotateRefreshToken(string $oldHash, string $newHash, string $clientId, int $newExpiresAt, int $now): ?array;
 }
 
 final class McpMysqliOAuthStore implements McpOAuthStore
@@ -84,12 +84,12 @@ final class McpMysqliOAuthStore implements McpOAuthStore
         $stmt->close();
     }
 
-    public function rotateRefreshToken(string $oldHash, string $newHash, int $now): ?array
+    public function rotateRefreshToken(string $oldHash, string $newHash, string $clientId, int $newExpiresAt, int $now): ?array
     {
         $this->db->begin_transaction();
         try {
-            $stmt = $this->db->prepare('SELECT client_id, scope, UNIX_TIMESTAMP(expires_at) AS expires_at FROM mcp_oauth_refresh_tokens WHERE token_hash = ? AND expires_at >= FROM_UNIXTIME(?) LIMIT 1 FOR UPDATE');
-            $stmt->bind_param('si', $oldHash, $now);
+            $stmt = $this->db->prepare('SELECT client_id, scope, UNIX_TIMESTAMP(expires_at) AS expires_at FROM mcp_oauth_refresh_tokens WHERE token_hash = ? AND client_id = ? AND expires_at >= FROM_UNIXTIME(?) LIMIT 1 FOR UPDATE');
+            $stmt->bind_param('ssi', $oldHash, $clientId, $now);
             $stmt->execute();
             $row = $stmt->get_result()->fetch_assoc() ?: null;
             $stmt->close();
@@ -106,6 +106,10 @@ final class McpMysqliOAuthStore implements McpOAuthStore
                 $this->db->rollback();
                 return null;
             }
+            $insert = $this->db->prepare('INSERT INTO mcp_oauth_refresh_tokens (token_hash, client_id, scope, expires_at, created_at) VALUES (?, ?, ?, FROM_UNIXTIME(?), UTC_TIMESTAMP())');
+            $insert->bind_param('sssi', $newHash, $row['client_id'], $row['scope'], $newExpiresAt);
+            $insert->execute();
+            $insert->close();
             $this->db->commit();
             return $row;
         } catch (Throwable $e) {
@@ -145,6 +149,12 @@ final class McpOAuthService
         return ['client_id' => $clientId, 'client_name' => trim($name) ?: 'MCP Client', 'redirect_uris' => array_values(array_unique($redirectUris))];
     }
 
+    public function isRegisteredRedirect(string $clientId, string $redirectUri): bool
+    {
+        $client = $this->store->findClient($clientId);
+        return $client !== null && in_array($redirectUri, $client['redirect_uris'], true);
+    }
+
     public function issueAuthorizationCode(string $clientId, string $redirectUri, string $challenge, string $method, string $scope): string
     {
         $client = $this->store->findClient($clientId);
@@ -173,11 +183,8 @@ final class McpOAuthService
     {
         if ($refreshToken === '' || strlen($refreshToken) > 256 || $clientId === '') throw new InvalidArgumentException('refresh_token and client_id are required.');
         $newRefresh = mcpBase64UrlEncode(random_bytes(32));
-        $record = $this->store->rotateRefreshToken(hash('sha256', $refreshToken), hash('sha256', $newRefresh), time());
-        if ($record === null || !hash_equals((string)$record['client_id'], $clientId)) throw new InvalidArgumentException('Invalid, expired, or replayed refresh token.');
-        $this->store->saveRefreshToken(hash('sha256', $newRefresh), [
-            'client_id' => $clientId, 'scope' => (string)$record['scope'], 'expires_at' => time() + self::REFRESH_TTL,
-        ]);
+        $record = $this->store->rotateRefreshToken(hash('sha256', $refreshToken), hash('sha256', $newRefresh), $clientId, time() + self::REFRESH_TTL, time());
+        if ($record === null) throw new InvalidArgumentException('Invalid, expired, or replayed refresh token.');
         return $this->tokenResponse($clientId, (string)$record['scope'], $newRefresh);
     }
 
