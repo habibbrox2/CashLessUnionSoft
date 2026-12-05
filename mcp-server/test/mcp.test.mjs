@@ -127,9 +127,30 @@ test('UnionApiClient communicates with /api/mcp/* endpoints', async () => {
   }
 });
 
+
+test('Remote MCP HTTP server refuses to start without a strong auth token', async () => {
+  await assert.rejects(
+    () => startMcpHttpProcess(3200, {
+      UNION_API_BASE_URL: 'http://127.0.0.1:9999',
+      MCP_API_TOKEN: 'dummy-php-token',
+      MCP_SERVER_AUTH_TOKEN: '',
+    }),
+    /MCP_SERVER_AUTH_TOKEN is required for HTTP mode/,
+  );
+
+  await assert.rejects(
+    () => startMcpHttpProcess(3201, {
+      UNION_API_BASE_URL: 'http://127.0.0.1:9999',
+      MCP_API_TOKEN: 'dummy-php-token',
+      MCP_SERVER_AUTH_TOKEN: 'too-short',
+    }),
+    /MCP_SERVER_AUTH_TOKEN is required for HTTP mode/,
+  );
+});
+
 test('Remote MCP HTTP server enforces auth and exposes all 4 tools', async () => {
   const port = 3199;
-  const serverAuthToken = 'mcp-client-secret';
+  const serverAuthToken = 'mcp-client-secret-0123456789abcdef0123456789abcdef';
   const child = await startMcpHttpProcess(port, {
     UNION_API_BASE_URL: 'http://127.0.0.1:9999',
     MCP_API_TOKEN: 'dummy-php-token',
