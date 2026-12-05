@@ -93,6 +93,9 @@ if (!function_exists('autoVerifyCsrf')) {
 
         if (!in_array($method, $protected, true)) return;
 
+        // Stateless MCP API routes use Bearer token authentication instead of browser CSRF sessions.
+        if (function_exists('isMcpApiRequest') && isMcpApiRequest()) return;
+
         $token = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
 
         // Primary check: session-based (do not fall back to unsigned cookies)

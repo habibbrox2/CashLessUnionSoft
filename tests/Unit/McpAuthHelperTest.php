@@ -1,0 +1,53 @@
+<?php
+
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../../app/Helpers/mcp_auth.php';
+
+final class McpAuthHelperTest extends TestCase
+{
+    public function testIsMcpApiRequestMatchesOnlyMcpPaths(): void
+    {
+        $this->assertTrue(isMcpApiRequest('/api/mcp/health'));
+        $this->assertTrue(isMcpApiRequest('/api/mcp/applications/nagorik/apply?foo=bar'));
+        $this->assertTrue(isMcpApiRequest('/api/mcp'));
+
+        $this->assertFalse(isMcpApiRequest('/applications/nagorik/apply'));
+        $this->assertFalse(isMcpApiRequest('/api/v2/applications/search'));
+        $this->assertFalse(isMcpApiRequest('/api/mcpx/health'));
+    }
+
+    public function testExtractBearerTokenAndVerifyMcpToken(): void
+    {
+        $this->assertSame('secret-token-123', extractBearerToken('Bearer secret-token-123'));
+        $this->assertSame('secret-token-123', extractBearerToken('  bearer   secret-token-123  '));
+        $this->assertSame('', extractBearerToken('Basic abc123'));
+        $this->assertSame('', extractBearerToken(''));
+
+        $this->assertTrue(verifyMcpToken('my-secret', 'my-secret'));
+        $this->assertFalse(verifyMcpToken('wrong-secret', 'my-secret'));
+        $this->assertFalse(verifyMcpToken('', 'my-secret'));
+        $this->assertFalse(verifyMcpToken('my-secret', ''));
+    }
+
+    public function testSignedCertificateTokenVerificationAndUrlGeneration(): void
+    {
+        $secret = 'unit-test-signing-secret';
+        $now = 1700000000;
+        $expiresAt = $now + 900;
+
+        $sig = generateSignedCertificateToken('nagorik', 'SN-2026-001', 'bangla', $expiresAt, $secret);
+        $this->assertNotSame('', $sig);
+
+        $this->assertTrue(verifySignedCertificateToken('nagorik', 'SN-2026-001', 'bangla', $expiresAt, $sig, $secret, $now));
+        $this->assertFalse(verifySignedCertificateToken('nagorik', 'SN-2026-002', 'bangla', $expiresAt, $sig, $secret, $now));
+        $this->assertFalse(verifySignedCertificateToken('trade', 'SN-2026-001', 'bangla', $expiresAt, $sig, $secret, $now));
+        $this->assertFalse(verifySignedCertificateToken('nagorik', 'SN-2026-001', 'english', $expiresAt, $sig, $secret, $now));
+        $this->assertFalse(verifySignedCertificateToken('nagorik', 'SN-2026-001', 'bangla', $expiresAt, $sig, $secret, $expiresAt + 1));
+
+        $url = buildSignedCertificateUrl('https://example.com/', 'nagorik', 'SN-2026-001', 'english', 900, $secret, $now);
+        $this->assertStringStartsWith('https://example.com/api/mcp/certificates/download/nagorik/english/SN-2026-001?', $url);
+        $this->assertStringContainsString('expires=' . $expiresAt, $url);
+        $this->assertStringContainsString('token=', $url);
+    }
+}
