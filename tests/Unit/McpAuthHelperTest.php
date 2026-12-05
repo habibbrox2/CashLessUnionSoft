@@ -64,6 +64,8 @@ final class McpAuthHelperTest extends TestCase
 
         $this->assertTrue(verifyPkceS256($verifier, $challenge));
         $this->assertFalse(verifyPkceS256('wrong-verifier', $challenge));
+        $this->assertFalse(verifyPkceS256('short', $challenge));
+        $this->assertFalse(verifyPkceS256($verifier, 'not-a-valid-challenge'));
 
         $access = createSignedMcpPayload([
             'typ' => 'access',
