@@ -446,6 +446,52 @@ class ApplicationManager
     }
 
     /**
+     * Temp-table-free fallback: select IDs from applications only, then hydrate.
+     * Used by list/search methods on hosts with a read-only MySQL tmpdir.
+     */
+    private function fetchBySimpleIds(string $whereSql, array $params, string $types, int $offset, int $limit): array
+    {
+        $sql = "SELECT a.id FROM applications a WHERE $whereSql ORDER BY a.id DESC LIMIT ?, ?";
+        $stmt = $this->conn->prepare($sql);
+        if (!$stmt) {
+            return [];
+        }
+        $queryParams = array_merge($params, [$offset, $limit]);
+        $stmt->bind_param($types . 'ii', ...$queryParams);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        $idRows = $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
+        $stmt->close();
+
+        $ids = array_values(array_filter(array_map(
+            static fn($r) => isset($r['id']) ? (int)$r['id'] : 0,
+            $idRows
+        ), static fn($v) => $v > 0));
+
+        if (empty($ids)) {
+            return [];
+        }
+
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $dataStmt = $this->conn->prepare("SELECT a.* FROM applications a WHERE a.id IN ($placeholders)");
+        if (!$dataStmt) {
+            return [];
+        }
+        $dataStmt->bind_param(str_repeat('i', count($ids)), ...$ids);
+        $dataStmt->execute();
+        $dataResult = $dataStmt->get_result();
+        $rows = $dataResult ? $dataResult->fetch_all(MYSQLI_ASSOC) : [];
+        $dataStmt->close();
+
+        return $this->hydrateApplicationRows($rows);
+    }
+
+    private function isTmpdirError(mysqli_sql_exception $e): bool
+    {
+        return stripos($e->getMessage(), 'tmp') !== false || stripos($e->getMessage(), 'Errcode: 30') !== false;
+    }
+
+    /**
      * Hydrate application rows with the same aliases as getSelectFields(), using
      * simple single-table queries only. Used by the read-only-/tmp fallback path
      * where JOIN + ORDER BY would force MySQL to create an on-disk temp table.
@@ -453,7 +499,7 @@ class ApplicationManager
      * @param array $rows Rows from `SELECT a.* FROM applications a WHERE id IN (...)`
      * @return array
      */
-    private function hydrateApplicationRows(array $rows): array
+    public function hydrateApplicationRows(array $rows): array
     {
         if (empty($rows)) {
             return [];
@@ -1293,12 +1339,35 @@ class ApplicationManager
             $types .= "s";
         }
 
-        $stmt = $this->conn->prepare($sql);
-        $stmt->bind_param($types, ...$params);
-        $stmt->execute();
-        $result = $stmt->get_result();
-
-        return $result->fetch_assoc();
+        try {
+            $stmt = $this->conn->prepare($sql);
+            $stmt->bind_param($types, ...$params);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            return $result->fetch_assoc();
+        } catch (mysqli_sql_exception $e) {
+            if (!$this->isTmpdirError($e)) {
+                throw $e;
+            }
+            $fallbackSql = "SELECT * FROM applications WHERE sonod_number = ?";
+            $fbParams = [$sonod_number];
+            $fbTypes = 's';
+            if (!empty($certificate_type)) {
+                $fallbackSql .= " AND certificate_type = ?";
+                $fbParams[] = $certificate_type;
+                $fbTypes .= 's';
+            }
+            $stmt = $this->conn->prepare($fallbackSql);
+            if (!$stmt) {
+                return null;
+            }
+            $stmt->bind_param($fbTypes, ...$fbParams);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            $row = $result ? $result->fetch_assoc() : null;
+            $stmt->close();
+            return $row ? ($this->hydrateApplicationRows([$row])[0] ?? null) : null;
+        }
     }
 
 
@@ -1755,41 +1824,51 @@ class ApplicationManager
         }
 
         // ডেটা আনা
-        $stmt = $this->conn->prepare("
-            SELECT $selectFields 
-            FROM applications a 
-            $joins 
-            WHERE $where 
-            ORDER BY a.apply_date DESC 
-            LIMIT ?, ?
-        ");
-        $offset = (int)$offset;
-        $limit = (int)$limit;
-        $queryParams = array_merge($params, [$offset, $limit]);
-        $stmt->bind_param($types . "ii", ...$queryParams);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        $applications = $result->fetch_all(MYSQLI_ASSOC);
+        try {
+            $stmt = $this->conn->prepare("
+                SELECT $selectFields
+                FROM applications a
+                $joins
+                WHERE $where
+                ORDER BY a.apply_date DESC
+                LIMIT ?, ?
+            ");
+            $queryParams = array_merge($params, [$offset, $limit]);
+            $stmt->bind_param($types . "ii", ...$queryParams);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            $applications = $result->fetch_all(MYSQLI_ASSOC);
 
-        // প্রতিটি আবেদনের union ডেটা যোগ করা
+            $countStmt = $this->conn->prepare("
+                SELECT COUNT(*) AS total
+                FROM applications a
+                $joins
+                WHERE $where
+            ");
+            $countStmt->bind_param($types, ...$params);
+            $countStmt->execute();
+            $totalRes = $countStmt->get_result();
+            $total = (int)$totalRes->fetch_assoc()['total'];
+        } catch (mysqli_sql_exception $e) {
+            if (!$this->isTmpdirError($e)) {
+                throw $e;
+            }
+            error_log('[ApplicationManager::getApplicationsByApplicantId fallback] ' . $e->getMessage());
+            $applications = $this->fetchBySimpleIds($where, $params, $types, $offset, $limit);
+            $countStmt = $this->conn->prepare("SELECT COUNT(*) AS total FROM applications a WHERE $where");
+            $countStmt->bind_param($types, ...$params);
+            $countStmt->execute();
+            $total = (int)$countStmt->get_result()->fetch_assoc()['total'];
+        }
+        $total_pages = $limit > 0 ? (int)ceil($total / $limit) : 0;
+
+        // Attach union details for each application.
         foreach ($applications as &$app) {
             if (!empty($app['union_id'])) {
                 $app['union'] = $unionModel->getById($app['union_id']);
             }
         }
-
-        // মোট রেকর্ড সংখ্যা
-        $countStmt = $this->conn->prepare("
-            SELECT COUNT(*) AS total 
-            FROM applications a 
-            $joins 
-            WHERE $where
-        ");
-        $countStmt->bind_param($types, ...$params);
-        $countStmt->execute();
-        $totalRes = $countStmt->get_result();
-        $total = (int)$totalRes->fetch_assoc()['total'];
-        $total_pages = ceil($total / $limit);
+        unset($app);
 
         return [
             'applications' => $applications,
@@ -1942,19 +2021,28 @@ class ApplicationManager
         $params[] = $limit;
         $types .= 'i';
 
-        $stmt = $this->conn->prepare($sql);
-        if (!$stmt) {
-            return [];
+        try {
+            $stmt = $this->conn->prepare($sql);
+            if (!$stmt) {
+                return [];
+            }
+            $stmt->bind_param($types, ...$params);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            $rows = $result->fetch_all(MYSQLI_ASSOC);
+            $stmt->close();
+            return $rows;
+        } catch (mysqli_sql_exception $e) {
+            if (!$this->isTmpdirError($e)) {
+                throw $e;
+            }
+            error_log('[ApplicationManager::searchApplications fallback] ' . $e->getMessage());
+            $whereSql = "(a.nid = ? OR a.birth_id = ? OR a.passport_no = ? OR a.application_id = ? OR a.applicant_id = ? OR a.name_bn LIKE ? OR a.name_en LIKE ? OR a.father_name_bn LIKE ? OR a.father_name_en LIKE ? OR a.mother_name_bn LIKE ? OR a.mother_name_en LIKE ? OR a.spouse_name_bn LIKE ? OR a.spouse_name_en LIKE ? OR a.sonod_number LIKE ? OR a.applicant_name LIKE ?)";
+            if ($unionId !== null) {
+                $whereSql .= " AND a.union_id = " . (int)$unionId;
+            }
+            return $this->fetchBySimpleIds($whereSql, array_slice($params, 0, 15), 'sssssssssssssss', 0, $limit);
         }
-
-        $stmt->bind_param($types, ...$params);
-        $stmt->execute();
-        $result = $stmt->get_result();
-
-        $rows = $result->fetch_all(MYSQLI_ASSOC);
-        $stmt->close();
-
-        return $rows;
     }
 
     /**

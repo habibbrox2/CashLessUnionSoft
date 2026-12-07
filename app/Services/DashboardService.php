@@ -11,6 +11,11 @@ class DashboardService
     private mysqli $mysqli;
     private ?AuthManager $auth = null;
 
+    private function isTmpdirError(mysqli_sql_exception $e): bool
+    {
+        return stripos($e->getMessage(), 'tmp') !== false || stripos($e->getMessage(), 'Errcode: 30') !== false;
+    }
+
     public function __construct(mysqli $mysqli)
     {
         $this->mysqli = $mysqli;
@@ -51,15 +56,39 @@ class DashboardService
         if (!empty($params)) {
             $stmt->bind_param($types, ...$params);
         }
-        $stmt->execute();
-        $result = $stmt->get_result();
-
-        $labels = [];
-        $data = [];
-        while ($row = $result->fetch_assoc()) {
-            $labels[] = $row['month'];
-            $data[] = (int)$row['total'];
+        try {
+            $stmt->execute();
+            $result = $stmt->get_result();
+            $rows = $result->fetch_all(MYSQLI_ASSOC);
+        } catch (mysqli_sql_exception $e) {
+            if (!$this->isTmpdirError($e)) {
+                throw $e;
+            }
+            error_log('[DashboardService::getMonthlyCertificateData fallback] ' . $e->getMessage());
+            $fb = $this->mysqli->prepare("SELECT apply_date FROM applications a $where");
+            if (!empty($params)) {
+                $fb->bind_param($types, ...$params);
+            }
+            $fb->execute();
+            $rawRows = $fb->get_result()->fetch_all(MYSQLI_ASSOC);
+            $fb->close();
+            $rows = [];
+            foreach ($rawRows as $raw) {
+                $rows[] = [
+                    'month' => substr((string)($raw['apply_date'] ?? ''), 0, 7),
+                    'total' => 1,
+                ];
+            }
         }
+
+        $counts = [];
+        foreach ($rows as $row) {
+            $month = (string)($row['month'] ?? '');
+            $counts[$month] = ($counts[$month] ?? 0) + (int)$row['total'];
+        }
+        ksort($counts);
+        $labels = array_keys($counts);
+        $data = array_values($counts);
         $stmt->close();
 
         return [
@@ -101,17 +130,41 @@ class DashboardService
         if (!empty($params)) {
             $stmt->bind_param($types, ...$params);
         }
-        $stmt->execute();
-        $result = $stmt->get_result();
+        try {
+            $stmt->execute();
+            $result = $stmt->get_result();
+            $rows = $result->fetch_all(MYSQLI_ASSOC);
+        } catch (mysqli_sql_exception $e) {
+            if (!$this->isTmpdirError($e)) {
+                throw $e;
+            }
+            error_log('[DashboardService::getMonthlyStatusData fallback] ' . $e->getMessage());
+            $fb = $this->mysqli->prepare("SELECT apply_date, status FROM applications a $where");
+            if (!empty($params)) {
+                $fb->bind_param($types, ...$params);
+            }
+            $fb->execute();
+            $rawRows = $fb->get_result()->fetch_all(MYSQLI_ASSOC);
+            $fb->close();
+            $rows = [];
+            foreach ($rawRows as $raw) {
+                $rows[] = [
+                    'month' => substr((string)($raw['apply_date'] ?? ''), 0, 7),
+                    'status' => strtolower((string)($raw['status'] ?? '')),
+                    'total' => 1,
+                ];
+            }
+        }
 
         $rawData = [];
         $labels = [];
-        while ($row = $result->fetch_assoc()) {
+        foreach ($rows as $row) {
             $rawData[$row['status']][$row['month']] = (int)$row['total'];
             if (!in_array($row['month'], $labels)) {
                 $labels[] = $row['month'];
             }
         }
+        sort($labels);
         $stmt->close();
 
         $statusTypes = ['pending', 'approved', 'rejected', 'on_hold'];
@@ -301,14 +354,68 @@ class DashboardService
         }
 
         $stmt->bind_param(str_repeat('s', 12), $query, $query, $query, $query, $query, $query, $query, $query, $query, $query, $query, $query);
-        $stmt->execute();
-        $result = $stmt->get_result();
+        try {
+            $stmt->execute();
+            $result = $stmt->get_result();
+            $data = $result->fetch_all(MYSQLI_ASSOC);
+            $stmt->close();
+        } catch (mysqli_sql_exception $e) {
+            if (!$this->isTmpdirError($e)) {
+                throw $e;
+            }
+            error_log('[DashboardService::certificateSearch fallback] ' . $e->getMessage());
+            $stmt->close();
+            $like = '%' . $query . '%';
+            $fb = $this->mysqli->prepare("
+                SELECT * FROM applications a
+                WHERE a.application_id LIKE ?
+                   OR a.sonod_number LIKE ?
+                   OR a.name_en LIKE ?
+                   OR a.name_bn LIKE ?
+                   OR a.extra_data LIKE ?
+                ORDER BY a.id DESC LIMIT 50
+            ");
+            $fb->bind_param('sssss', $like, $like, $like, $like, $like);
+            $fb->execute();
+            $rows = $fb->get_result()->fetch_all(MYSQLI_ASSOC);
+            $fb->close();
 
-        $data = [];
-        while ($row = $result->fetch_assoc()) {
-            $data[] = $row;
+            $manager = new ApplicationManager($this->mysqli);
+            $data = $manager->hydrateApplicationRows($rows);
+
+            $terms = [];
+            $tStmt = $this->mysqli->prepare("SELECT slug, name_bn, name_en, name_bl FROM term_translations WHERE is_certificate_type = 1");
+            if ($tStmt) {
+                $tStmt->execute();
+                foreach ($tStmt->get_result()->fetch_all(MYSQLI_ASSOC) as $t) {
+                    $terms[$t['slug']] = $t;
+                }
+                $tStmt->close();
+            }
+            foreach ($data as &$row) {
+                $row['app_id'] = $row['id'] ?? null;
+                $t = $terms[(string)($row['certificate_type'] ?? '')] ?? null;
+                $row['certificate_name_bn'] = $t['name_bn'] ?? null;
+                $row['certificate_name_en'] = $t['name_en'] ?? null;
+                $row['certificate_name_bl'] = $t['name_bl'] ?? null;
+                $row['approval_status'] = null;
+                $row['member_name_en'] = null;
+                $row['member_name_bn'] = null;
+                $row['business_name_en'] = null;
+                $row['business_name_bn'] = null;
+                if (!empty($row['application_id'])) {
+                    $aStmt = $this->mysqli->prepare("SELECT approval_status FROM application_approvals WHERE application_id = ? LIMIT 1");
+                    if ($aStmt) {
+                        $aStmt->bind_param('s', $row['application_id']);
+                        $aStmt->execute();
+                        $approval = $aStmt->get_result()->fetch_assoc();
+                        $row['approval_status'] = $approval['approval_status'] ?? null;
+                        $aStmt->close();
+                    }
+                }
+            }
+            unset($row);
         }
-        $stmt->close();
 
         return ['query' => $query, 'count' => count($data), 'results' => $data];
     }
