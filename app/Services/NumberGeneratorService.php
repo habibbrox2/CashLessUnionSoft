@@ -138,10 +138,43 @@ class NumberGeneratorService
                 $stmt->bind_param('s', $prefix);
             }
 
-            $stmt->execute();
-            $stmt->bind_result($lastValue);
-            $hasLastValue = $stmt->fetch();
-            $stmt->close();
+            try {
+                $stmt->execute();
+                $stmt->bind_result($lastValue);
+                $hasLastValue = $stmt->fetch();
+                $stmt->close();
+            } catch (mysqli_sql_exception $e) {
+                $stmt->close();
+                if (stripos($e->getMessage(), 'tmp') === false && stripos($e->getMessage(), 'Errcode: 30') === false) {
+                    throw $e;
+                }
+                error_log('[NumberGeneratorService::getSequentialNumber fallback] ' . $e->getMessage());
+
+                // Last resort: stream matching values and pick the max in PHP.
+                // No aggregate, no ORDER BY, no temp table.
+                $scanSql = "SELECT `$column` AS existing_value FROM `$tablename` WHERE `$column` LIKE ?";
+                $scanParams = [$prefix . '%'];
+                $scanTypes = 's';
+                if ($unionId !== null) {
+                    $scanSql .= ' AND union_id = ?';
+                    $scanParams[] = $unionId;
+                    $scanTypes .= 'i';
+                }
+                $scan = $this->mysqli->prepare($scanSql);
+                $scan->bind_param($scanTypes, ...$scanParams);
+                $scan->execute();
+                $scanResult = $scan->get_result();
+                $lastValue = null;
+                while ($row = $scanResult->fetch_assoc()) {
+                    $candidate = (string)($row['existing_value'] ?? '');
+                    if (strncmp($candidate, $prefix, strlen($prefix)) === 0
+                        && ($lastValue === null || strcmp($candidate, (string)$lastValue) > 0)) {
+                        $lastValue = $candidate;
+                    }
+                }
+                $scan->close();
+                $hasLastValue = $lastValue !== null;
+            }
 
             $nextSequence = $initialSequence;
             if ($hasLastValue && $lastValue !== null) {
