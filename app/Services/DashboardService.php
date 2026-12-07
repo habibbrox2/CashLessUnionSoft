@@ -64,7 +64,6 @@ class DashboardService
             if (!$this->isTmpdirError($e)) {
                 throw $e;
             }
-            error_log('[DashboardService::getMonthlyCertificateData fallback] ' . $e->getMessage());
             $fb = $this->mysqli->prepare("SELECT apply_date FROM applications a $where");
             if (!empty($params)) {
                 $fb->bind_param($types, ...$params);
@@ -138,7 +137,6 @@ class DashboardService
             if (!$this->isTmpdirError($e)) {
                 throw $e;
             }
-            error_log('[DashboardService::getMonthlyStatusData fallback] ' . $e->getMessage());
             $fb = $this->mysqli->prepare("SELECT apply_date, status FROM applications a $where");
             if (!empty($params)) {
                 $fb->bind_param($types, ...$params);
@@ -363,7 +361,6 @@ class DashboardService
             if (!$this->isTmpdirError($e)) {
                 throw $e;
             }
-            error_log('[DashboardService::certificateSearch fallback] ' . $e->getMessage());
             $stmt->close();
             $like = '%' . $query . '%';
             $fb = $this->mysqli->prepare("

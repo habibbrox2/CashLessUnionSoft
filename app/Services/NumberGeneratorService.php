@@ -148,7 +148,6 @@ class NumberGeneratorService
                 if (stripos($e->getMessage(), 'tmp') === false && stripos($e->getMessage(), 'Errcode: 30') === false) {
                     throw $e;
                 }
-                error_log('[NumberGeneratorService::getSequentialNumber fallback] ' . $e->getMessage());
 
                 // Last resort: stream matching values and pick the max in PHP.
                 // No aggregate, no ORDER BY, no temp table.

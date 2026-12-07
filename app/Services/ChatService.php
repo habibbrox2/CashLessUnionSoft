@@ -32,6 +32,7 @@ class ChatService
     private mysqli $mysqli;
     private string $rateLimitSalt;
     private string $sessionSecret;
+    private static bool $secretWarningLogged = false;
 
     public function __construct(ChatModel $chatModel)
     {
@@ -40,7 +41,10 @@ class ChatService
         $this->mysqli = $mysqli;
         $configuredSecret = $_ENV['CHAT_SESSION_SECRET'] ?? getenv('CHAT_SESSION_SECRET') ?: '';
         if (!is_string($configuredSecret) || strlen($configuredSecret) < 32) {
-            error_log('[Chat] CHAT_SESSION_SECRET is missing or too short; using a temporary deployment fallback. Configure a 32+ character secret before production.');
+            if (!self::$secretWarningLogged) {
+                self::$secretWarningLogged = true;
+                error_log('[Chat] CHAT_SESSION_SECRET is missing or too short; using a temporary deployment fallback. Configure a 32+ character secret before production.');
+            }
             $configuredSecret = hash('sha256', __FILE__ . '|' . ($_SERVER['SERVER_NAME'] ?? 'localhost'));
         }
         $this->rateLimitSalt = self::RATE_LIMIT_SALT_PREFIX . hash('sha256', $configuredSecret);
