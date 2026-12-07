@@ -184,7 +184,6 @@ class ApplicationManager
             if (!$this->isTmpdirError($e)) {
                 throw $e;
             }
-            error_log('[ApplicationManager::CertificateTypeLists fallback] ' . $e->getMessage());
 
             $counts = [];
             $countSql = "SELECT certificate_type AS ct FROM applications a WHERE 1=1";
@@ -329,62 +328,74 @@ class ApplicationManager
             $joins .= " LEFT JOIN business_type bt ON bm.business_type_id = bt.id";
         }
 
-        // Two-phase query to avoid large temp tables on constrained MySQL servers:
-        // 1) fetch matching IDs (small row width), 2) fetch full rows for those IDs.
-        $idSql = "SELECT a.id
-                        FROM applications a
-                        $joins
-                        WHERE $where_sql
-                        ORDER BY a.$sort_by $sort_order
-                        LIMIT ?, ?";
-        $params[] = $offset;
-        $params[] = $records_per_page;
-        $types .= 'ii';
+        // Two-phase primary path: narrow ID query WITHOUT SQL ORDER BY (sort in
+        // PHP), then hydrate only the requested page. ORDER BY apply_date on an
+        // unindexed column forces a filesort temp table that spills to a
+        // read-only /tmp on shared hosting (Errcode 30).
+        $whereTypes = $types;
+        $whereParams = $params;
         try {
-            $stmt = $this->conn->prepare($idSql);
-            if (!$stmt) {
-                return ['status' => 'error', 'message' => 'Prepare failed: ' . $this->conn->error];
+            $idStmt = $this->conn->prepare("SELECT a.id AS fid, a.$sort_by AS sort_key FROM applications a $joins WHERE $where_sql");
+            if (!$idStmt) {
+                return ['status' => 'error', 'message' => 'ডাটাবেস কোয়েরি চালাতে সমস্যা হয়েছে। সার্ভার অ্যাডমিনিস্ট্রেটরকে জানান।'];
             }
-            $stmt->bind_param($types, ...$params);
-            $stmt->execute();
-            $result = $stmt->get_result();
-            $idRows = $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
-            $stmt->close();
+            $idStmt->bind_param($whereTypes, ...$whereParams);
+            $idStmt->execute();
+            $idStmt->bind_result($fid, $sortKey);
+            $matched = [];
+            while ($idStmt->fetch()) {
+                $matched[] = [(int)$fid, $sortKey];
+            }
+            $idStmt->close();
 
-            $ids = array_values(array_filter(array_map(static fn($r) => isset($r['id']) ? (int)$r['id'] : 0, $idRows), static fn($v) => $v > 0));
-            $data = [];
-            if (!empty($ids)) {
-                $placeholders = implode(',', array_fill(0, count($ids), '?'));
-                $idTypes = str_repeat('i', count($ids));
-                $dataSql = "SELECT $selectFields
-                        FROM applications a
-                        $joins
-                        WHERE a.id IN ($placeholders)
-                        ORDER BY a.$sort_by $sort_order";
-                $dataStmt = $this->conn->prepare($dataSql);
-                if (!$dataStmt) {
-                    return ['status' => 'error', 'message' => 'Prepare failed: ' . $this->conn->error];
+            $total = count($matched);
+            $dir = ($sort_order === 'ASC') ? 1 : -1;
+            usort($matched, static function ($a, $b) use ($dir) {
+                $ka = $a[1];
+                $kb = $b[1];
+                $cmp = (is_numeric($ka) && is_numeric($kb))
+                    ? ((float)$ka <=> (float)$kb)
+                    : strcmp((string)$ka, (string)$kb);
+                if ($cmp === 0) {
+                    $cmp = $a[0] <=> $b[0];
                 }
-                $dataStmt->bind_param($idTypes, ...$ids);
+                return $cmp * $dir;
+            });
+            $safeOffset = max(0, (int)$offset);
+            $perPage = max(0, (int)$records_per_page);
+            $pageIds = array_map(
+                static fn($m) => (int)$m[0],
+                array_slice($matched, $safeOffset, $perPage)
+            );
+
+            $data = [];
+            if (!empty($pageIds)) {
+                $placeholders = implode(',', array_fill(0, count($pageIds), '?'));
+                $idTypes = str_repeat('i', count($pageIds));
+                $dataStmt = $this->conn->prepare("SELECT a.* FROM applications a WHERE a.id IN ($placeholders)");
+                if (!$dataStmt) {
+                    return ['status' => 'error', 'message' => 'ডাটাবেস কোয়েরি চালাতে সমস্যা হয়েছে। সার্ভার অ্যাডমিনিস্ট্রেটরকে জানান।'];
+                }
+                $dataStmt->bind_param($idTypes, ...$pageIds);
                 $dataStmt->execute();
                 $dataResult = $dataStmt->get_result();
-                $data = $dataResult ? $dataResult->fetch_all(MYSQLI_ASSOC) : [];
+                $rows = $dataResult ? $dataResult->fetch_all(MYSQLI_ASSOC) : [];
                 $dataStmt->close();
+
+                $byId = [];
+                foreach ($rows as $row) {
+                    $byId[(int)$row['id']] = $row;
+                }
+                $orderedRows = [];
+                foreach ($pageIds as $pageId) {
+                    if (isset($byId[$pageId])) {
+                        $orderedRows[] = $byId[$pageId];
+                    }
+                }
+                $data = $this->hydrateApplicationRows($orderedRows);
             }
 
-            // Count query
-            $count_sql = "SELECT COUNT(*) AS total FROM applications a " . $joins . " WHERE $where_sql";
-            $count_stmt = $this->conn->prepare($count_sql);
-            if (!$count_stmt) {
-                return ['status' => 'error', 'message' => 'Prepare failed: ' . $this->conn->error];
-            }
-            $count_types = substr($types, 0, strlen($types) - 2); // Remove ii for offset/limit
-            $count_stmt->bind_param($count_types, ...array_slice($params, 0, count($params) - 2));
-            $count_stmt->execute();
-            $countResult = $count_stmt->get_result();
-            $totalRow = $countResult ? $countResult->fetch_assoc() : null;
-            $total = (int)($totalRow['total'] ?? 0);
-            $count_stmt->close();
+            // Total comes from the matched ID set above; no separate COUNT needed.
             $total_pages = $records_per_page > 0 ? (int)ceil($total / $records_per_page) : 0;
             return [
                 'status' => 'success',
@@ -393,11 +404,11 @@ class ApplicationManager
                 'total_records' => $total
             ];
         } catch (mysqli_sql_exception $e) {
-            error_log('[ApplicationManager::fetchAllApplications] ' . $e->getMessage());
-
             // Fallback for hosts with broken MySQL tmpdir (/tmp read-only): avoid joins/temp-heavy sort.
+            // Only logged when the fallback also fails (inner catch) or the error is not tmpdir-related.
             $isTmpdirError = stripos($e->getMessage(), 'tmp') !== false || stripos($e->getMessage(), 'Errcode: 30') !== false;
             if (!$isTmpdirError) {
+                error_log('[ApplicationManager::fetchAllApplications] ' . $e->getMessage());
                 return [
                     'status' => 'error',
                     'message' => 'ডাটাবেস কোয়েরি চালাতে সমস্যা হয়েছে। সার্ভার অ্যাডমিনিস্ট্রেটরকে জানান।'
@@ -1905,7 +1916,6 @@ class ApplicationManager
             if (!$this->isTmpdirError($e)) {
                 throw $e;
             }
-            error_log('[ApplicationManager::getApplicationsByApplicantId fallback] ' . $e->getMessage());
             $applications = $this->fetchBySimpleIds($where, $params, $types, $offset, $limit);
             $countStmt = $this->conn->prepare("SELECT COUNT(*) AS total FROM applications a WHERE $where");
             $countStmt->bind_param($types, ...$params);
@@ -2088,7 +2098,6 @@ class ApplicationManager
             if (!$this->isTmpdirError($e)) {
                 throw $e;
             }
-            error_log('[ApplicationManager::searchApplications fallback] ' . $e->getMessage());
             $whereSql = "(a.nid = ? OR a.birth_id = ? OR a.passport_no = ? OR a.application_id = ? OR a.applicant_id = ? OR a.name_bn LIKE ? OR a.name_en LIKE ? OR a.father_name_bn LIKE ? OR a.father_name_en LIKE ? OR a.mother_name_bn LIKE ? OR a.mother_name_en LIKE ? OR a.spouse_name_bn LIKE ? OR a.spouse_name_en LIKE ? OR a.sonod_number LIKE ? OR a.applicant_name LIKE ?)";
             if ($unionId !== null) {
                 $whereSql .= " AND a.union_id = " . (int)$unionId;
