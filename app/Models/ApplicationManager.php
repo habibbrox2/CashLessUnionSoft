@@ -400,24 +400,21 @@ class ApplicationManager
                 $stmt->close();
 
                 $ids = array_values(array_filter(array_map(static fn($r) => isset($r['id']) ? (int)$r['id'] : 0, $idRows), static fn($v) => $v > 0));
+                // Hydrate without JOINs/ORDER BY: those force on-disk temp tables on hosts with read-only /tmp.
                 $data = [];
                 if (!empty($ids)) {
                     $placeholders = implode(',', array_fill(0, count($ids), '?'));
                     $idTypes = str_repeat('i', count($ids));
-                    $dataSql = "SELECT $selectFields
-                        FROM applications a
-                        $joins
-                        WHERE a.id IN ($placeholders)
-                        ORDER BY a.id DESC";
-                    $dataStmt = $this->conn->prepare($dataSql);
+                    $dataStmt = $this->conn->prepare("SELECT a.* FROM applications a WHERE a.id IN ($placeholders)");
                     if (!$dataStmt) {
                         return ['status' => 'error', 'message' => 'Prepare failed: ' . $this->conn->error];
                     }
                     $dataStmt->bind_param($idTypes, ...$ids);
                     $dataStmt->execute();
                     $dataResult = $dataStmt->get_result();
-                    $data = $dataResult ? $dataResult->fetch_all(MYSQLI_ASSOC) : [];
+                    $rows = $dataResult ? $dataResult->fetch_all(MYSQLI_ASSOC) : [];
                     $dataStmt->close();
+                    $data = $this->hydrateApplicationRows($rows);
                 }
 
                 $countStmt = $this->conn->prepare("SELECT COUNT(*) AS total FROM applications a WHERE $fbWhereSql");
@@ -446,6 +443,140 @@ class ApplicationManager
                 ];
             }
         }
+    }
+
+    /**
+     * Hydrate application rows with the same aliases as getSelectFields(), using
+     * simple single-table queries only. Used by the read-only-/tmp fallback path
+     * where JOIN + ORDER BY would force MySQL to create an on-disk temp table.
+     *
+     * @param array $rows Rows from `SELECT a.* FROM applications a WHERE id IN (...)`
+     * @return array
+     */
+    private function hydrateApplicationRows(array $rows): array
+    {
+        if (empty($rows)) {
+            return [];
+        }
+
+        $addressIds = [];
+        $appIds = [];
+        $unionIds = [];
+        foreach ($rows as $row) {
+            foreach (['present_address_id', 'permanent_address_id', 'business_address_id'] as $key) {
+                if (!empty($row[$key])) {
+                    $addressIds[(int)$row[$key]] = true;
+                }
+            }
+            if (!empty($row['application_id'])) {
+                $appIds[(string)$row['application_id']] = true;
+            }
+            if (!empty($row['union_id'])) {
+                $unionIds[(int)$row['union_id']] = true;
+            }
+        }
+
+        $addresses = [];
+        if (!empty($addressIds)) {
+            $ph = implode(',', array_fill(0, count($addressIds), '?'));
+            $stmt = $this->conn->prepare("SELECT * FROM address WHERE id IN ($ph)");
+            if ($stmt) {
+                $stmt->bind_param(str_repeat('i', count($addressIds)), ...array_keys($addressIds));
+                $stmt->execute();
+                $res = $stmt->get_result();
+                while ($r = ($res ? $res->fetch_assoc() : null)) {
+                    $addresses[(int)$r['id']] = $r;
+                }
+                $stmt->close();
+            }
+        }
+
+        $businessMeta = [];
+        if (!empty($appIds)) {
+            $ph = implode(',', array_fill(0, count($appIds), '?'));
+            $stmt = $this->conn->prepare("SELECT * FROM business_meta WHERE application_id IN ($ph)");
+            if ($stmt) {
+                $stmt->bind_param(str_repeat('s', count($appIds)), ...array_keys($appIds));
+                $stmt->execute();
+                $res = $stmt->get_result();
+                while ($r = ($res ? $res->fetch_assoc() : null)) {
+                    $businessMeta[(string)$r['application_id']] = $r;
+                }
+                $stmt->close();
+            }
+        }
+
+        $unions = [];
+        if (!empty($unionIds)) {
+            $ph = implode(',', array_fill(0, count($unionIds), '?'));
+            $stmt = $this->conn->prepare("SELECT union_id, union_name_bn, union_name_en FROM unions WHERE union_id IN ($ph)");
+            if ($stmt) {
+                $stmt->bind_param(str_repeat('i', count($unionIds)), ...array_keys($unionIds));
+                $stmt->execute();
+                $res = $stmt->get_result();
+                while ($r = ($res ? $res->fetch_assoc() : null)) {
+                    $unions[(int)$r['union_id']] = $r;
+                }
+                $stmt->close();
+            }
+        }
+
+        $terms = [];
+        $stmt = $this->conn->prepare("SELECT slug, name_bn, name_en, name_bl FROM term_translations WHERE is_certificate_type = 1");
+        if ($stmt) {
+            $stmt->execute();
+            $res = $stmt->get_result();
+            while ($r = ($res ? $res->fetch_assoc() : null)) {
+                $terms[(string)$r['slug']] = $r;
+            }
+            $stmt->close();
+        }
+
+        $addressPrefixes = [
+            'present_'   => 'present_address_id',
+            'permanent_' => 'permanent_address_id',
+            'business_'  => null, // resolved from business_meta below
+        ];
+        $addressFields = [
+            'village_en', 'village_bn', 'district_en', 'district_bn',
+            'upazila_en', 'upazila_bn', 'union_en', 'union_bn',
+            'ward_no', 'holding_no', 'postoffice_en', 'postoffice_bn',
+            'rbs_en', 'rbs_bn',
+        ];
+
+        $out = [];
+        foreach ($rows as $row) {
+            $present = $addresses[(int)($row['present_address_id'] ?? 0)] ?? null;
+            $permanent = $addresses[(int)($row['permanent_address_id'] ?? 0)] ?? null;
+            $meta = $businessMeta[(string)($row['application_id'] ?? '')] ?? null;
+            $business = $meta ? ($addresses[(int)($meta['business_address_id'] ?? 0)] ?? null) : null;
+            $union = $unions[(int)($row['union_id'] ?? 0)] ?? null;
+            $term = $terms[(string)($row['certificate_type'] ?? '')] ?? null;
+
+            foreach ($addressFields as $field) {
+                foreach ($addressPrefixes as $prefix => $sourceKey) {
+                    $source = $prefix === 'business_' ? $business : ($prefix === 'present_' ? $present : $permanent);
+                    $row[$prefix . $field] = $source[$field] ?? null;
+                }
+            }
+            $row['business_name_bn'] = $meta['business_name_bn'] ?? null;
+            $row['business_name_en'] = $meta['business_name_en'] ?? null;
+            $row['business_address_id'] = $meta['business_address_id'] ?? null;
+            $row['union_name_bn'] = $union['union_name_bn'] ?? null;
+            $row['union_name_en'] = $union['union_name_en'] ?? null;
+            $row['existing_documents'] = $row['documents'] ?? null;
+            $row['extra_data'] = $row['extra_data'] ?? null;
+            $row['certificate_type_bn'] = $term['name_bn'] ?? null;
+            $row['certificate_type_en'] = $term['name_en'] ?? null;
+            $row['certificate_type_bl'] = $term['name_bl'] ?? null;
+            $row['type_url'] = $term
+                ? strtolower(str_replace([' ', '/', '_', '.'], ['-', '-', '-', ''], (string)$term['name_bl']))
+                : null;
+
+            $out[] = $row;
+        }
+
+        return $out;
     }
 
     /**
