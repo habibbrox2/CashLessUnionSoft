@@ -313,41 +313,61 @@ class ApplicationService
      */
     public function getUnionMembersForApproval(int $unionId): array
     {
-        $stmt = $this->mysqli->prepare("
-            SELECT 
-                u.user_id,
-                u.name_bn,
-                u.name_en,
-                u.role_id,
-                u.phone_number AS phone,
-                u.email,
-                u.ward_no,
-                r.role_id AS id,
-                r.role_name
-            FROM users u
-            INNER JOIN roles r ON r.role_id = u.role_id
-            WHERE u.union_id = ? 
-            AND u.is_deleted = 0
-            AND u.name_bn IS NOT NULL 
-            AND u.name_bn != ''
-            ORDER BY 
-                CASE 
-                    WHEN u.role_id = 1 THEN 1
-                    WHEN u.role_id = 2 THEN 2
-                    WHEN u.role_id = 3 THEN 3
-                    WHEN u.role_id = 4 THEN 4
-                    WHEN u.role_id = 5 THEN 5
-                    WHEN u.role_id = 6 THEN 6
-                    WHEN u.role_id = 7 THEN 7
-                    ELSE 99
-                END,
-                u.name_bn ASC
-        ");
-
-        $stmt->bind_param("i", $unionId);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        $stmt->close();
+        try {
+            $stmt = $this->mysqli->prepare("
+                SELECT
+                    u.user_id, u.name_bn, u.name_en, u.role_id,
+                    u.phone_number AS phone, u.email, u.ward_no,
+                    r.role_id AS id, r.role_name
+                FROM users u
+                INNER JOIN roles r ON r.role_id = u.role_id
+                WHERE u.union_id = ?
+                  AND u.is_deleted = 0
+                  AND u.name_bn IS NOT NULL
+                  AND u.name_bn != ''
+                ORDER BY
+                    CASE
+                        WHEN u.role_id = 1 THEN 1 WHEN u.role_id = 2 THEN 2
+                        WHEN u.role_id = 3 THEN 3 WHEN u.role_id = 4 THEN 4
+                        WHEN u.role_id = 5 THEN 5 WHEN u.role_id = 6 THEN 6
+                        WHEN u.role_id = 7 THEN 7 ELSE 99
+                    END,
+                    u.name_bn ASC
+            ");
+            $stmt->bind_param("i", $unionId);
+            $stmt->execute();
+            $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+            $stmt->close();
+        } catch (mysqli_sql_exception $e) {
+            if (stripos($e->getMessage(), 'tmp') === false && stripos($e->getMessage(), 'Errcode: 30') === false) {
+                throw $e;
+            }
+            error_log('[ApplicationService::getUnionMembersForApproval fallback] ' . $e->getMessage());
+            $fb = $this->mysqli->prepare("
+                SELECT u.user_id, u.name_bn, u.name_en, u.role_id,
+                       u.phone_number AS phone, u.email, u.ward_no,
+                       r.role_id AS id, r.role_name
+                FROM users u
+                INNER JOIN roles r ON r.role_id = u.role_id
+                WHERE u.union_id = ?
+                  AND u.is_deleted = 0
+                  AND u.name_bn IS NOT NULL
+                  AND u.name_bn != ''
+            ");
+            $fb->bind_param('i', $unionId);
+            $fb->execute();
+            $rows = $fb->get_result()->fetch_all(MYSQLI_ASSOC);
+            $fb->close();
+            $rank = [1 => 1, 2 => 2, 3 => 3, 4 => 4, 5 => 5, 6 => 6, 7 => 7];
+            usort($rows, static function ($a, $b) use ($rank) {
+                $ra = $rank[(int)($a['role_id'] ?? 0)] ?? 99;
+                $rb = $rank[(int)($b['role_id'] ?? 0)] ?? 99;
+                return $ra === $rb
+                    ? strcmp((string)($a['name_bn'] ?? ''), (string)($b['name_bn'] ?? ''))
+                    : $ra <=> $rb;
+            });
+            $result = $rows;
+        }
 
         $roleNamesBn = [
             1 => 'অ্যাডমিনিস্ট্রেটর',
@@ -360,7 +380,7 @@ class ApplicationService
         ];
 
         $unionMembers = [];
-        while ($row = $result->fetch_assoc()) {
+        foreach ($rows as $row) {
             $roleId = (int)$row['role_id'];
 
             if (!isset($unionMembers[$roleId])) {

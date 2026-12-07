@@ -163,10 +163,12 @@ class NumberGeneratorService
                 $scan = $this->mysqli->prepare($scanSql);
                 $scan->bind_param($scanTypes, ...$scanParams);
                 $scan->execute();
-                $scanResult = $scan->get_result();
+                // bind_result + fetch (without get_result/store_result) streams rows
+                // from MySQL one at a time: memory stays O(1) even for large tables.
+                $scan->bind_result($existingValue);
                 $lastValue = null;
-                while ($row = $scanResult->fetch_assoc()) {
-                    $candidate = (string)($row['existing_value'] ?? '');
+                while ($scan->fetch()) {
+                    $candidate = (string)$existingValue;
                     if (strncmp($candidate, $prefix, strlen($prefix)) === 0
                         && ($lastValue === null || strcmp($candidate, (string)$lastValue) > 0)) {
                         $lastValue = $candidate;
