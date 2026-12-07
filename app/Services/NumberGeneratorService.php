@@ -120,16 +120,16 @@ class NumberGeneratorService
             $this->mysqli->begin_transaction();
             $transactionStarted = true;
 
-            $sql = "SELECT `$column`
+            // Aggregate avoids filesort/temp table on hosts where MySQL tmpdir is
+            // read-only. Sequence suffixes are zero-padded and fixed width, so
+            // lexicographic MAX() equals the numeric maximum.
+            $sql = "SELECT MAX(`$column`) AS last_value
                     FROM `$tablename`
                     WHERE `$column` LIKE CONCAT(?, '%')";
 
             if ($unionId !== null) {
                 $sql .= ' AND union_id = ?';
             }
-
-            // The generated column, not application_id, determines sequence order.
-            $sql .= " ORDER BY `$column` DESC LIMIT 1 FOR UPDATE";
 
             $stmt = $this->mysqli->prepare($sql);
             if ($unionId !== null) {
