@@ -342,10 +342,109 @@ class ApplicationManager
             ];
         } catch (mysqli_sql_exception $e) {
             error_log('[ApplicationManager::fetchAllApplications] ' . $e->getMessage());
-            return [
-                'status' => 'error',
-                'message' => 'ডাটাবেস কোয়েরি চালাতে সমস্যা হয়েছে। সার্ভার অ্যাডমিনিস্ট্রেটরকে জানান (MySQL tmpdir/ডিস্ক সমস্যা হতে পারে)।'
-            ];
+
+            // Fallback for hosts with broken MySQL tmpdir (/tmp read-only): avoid joins/temp-heavy sort.
+            $isTmpdirError = stripos($e->getMessage(), 'tmp') !== false || stripos($e->getMessage(), 'Errcode: 30') !== false;
+            if (!$isTmpdirError) {
+                return [
+                    'status' => 'error',
+                    'message' => 'ডাটাবেস কোয়েরি চালাতে সমস্যা হয়েছে। সার্ভার অ্যাডমিনিস্ট্রেটরকে জানান।'
+                ];
+            }
+
+            try {
+                $fbWhere = [];
+                $fbParams = [];
+                $fbTypes = '';
+
+                // Basic search on applications table only (no joined columns).
+                if (is_numeric($search) && $search !== '') {
+                    $fbSearch = "(a.application_id LIKE ? OR a.nid LIKE ? OR a.birth_id LIKE ? OR a.passport_no LIKE ? OR a.sonod_number LIKE ?)";
+                    for ($i = 0; $i < 5; $i++) { $fbParams[] = $search_pattern; $fbTypes .= 's'; }
+                } else {
+                    $fbSearch = "(a.name_bn LIKE ? OR a.name_en LIKE ? OR a.father_name_bn LIKE ? OR a.father_name_en LIKE ? OR a.mother_name_bn LIKE ? OR a.mother_name_en LIKE ? OR a.spouse_name_bn LIKE ? OR a.spouse_name_en LIKE ? OR a.applicant_name LIKE ? OR a.nid LIKE ? OR a.birth_id LIKE ? OR a.passport_no LIKE ? OR a.sonod_number LIKE ?)";
+                    for ($i = 0; $i < 13; $i++) { $fbParams[] = $search_pattern; $fbTypes .= 's'; }
+                }
+                $fbWhere[] = "($fbSearch)";
+
+                if (!empty($status)) {
+                    $fbWhere[] = "a.status = ?";
+                    $fbParams[] = $status;
+                    $fbTypes .= 's';
+                }
+                if ($union_id !== null) {
+                    $fbWhere[] = "a.union_id = ?";
+                    $fbParams[] = $union_id;
+                    $fbTypes .= 'i';
+                }
+                if ($certificate_type) {
+                    // Fallback: exact certificate_type match only (no tt slug join).
+                    $fbWhere[] = "a.certificate_type = ?";
+                    $fbParams[] = $certificate_type;
+                    $fbTypes .= 's';
+                }
+
+                $fbWhereSql = implode(' AND ', $fbWhere);
+                $fbIdSql = "SELECT a.id FROM applications a WHERE $fbWhereSql ORDER BY a.id DESC LIMIT ?, ?";
+                $fbIdParams = array_merge($fbParams, [$offset, $records_per_page]);
+                $fbIdTypes = $fbTypes . 'ii';
+
+                $stmt = $this->conn->prepare($fbIdSql);
+                if (!$stmt) {
+                    return ['status' => 'error', 'message' => 'ডাটাবেস কোয়েরি চালাতে সমস্যা হয়েছে। সার্ভার অ্যাডমিনিস্ট্রেটরকে জানান (MySQL tmpdir/ডিস্ক সমস্যা হতে পারে)।'];
+                }
+                $stmt->bind_param($fbIdTypes, ...$fbIdParams);
+                $stmt->execute();
+                $result = $stmt->get_result();
+                $idRows = $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
+                $stmt->close();
+
+                $ids = array_values(array_filter(array_map(static fn($r) => isset($r['id']) ? (int)$r['id'] : 0, $idRows), static fn($v) => $v > 0));
+                $data = [];
+                if (!empty($ids)) {
+                    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+                    $idTypes = str_repeat('i', count($ids));
+                    $dataSql = "SELECT $selectFields
+                        FROM applications a
+                        $joins
+                        WHERE a.id IN ($placeholders)
+                        ORDER BY a.id DESC";
+                    $dataStmt = $this->conn->prepare($dataSql);
+                    if (!$dataStmt) {
+                        return ['status' => 'error', 'message' => 'Prepare failed: ' . $this->conn->error];
+                    }
+                    $dataStmt->bind_param($idTypes, ...$ids);
+                    $dataStmt->execute();
+                    $dataResult = $dataStmt->get_result();
+                    $data = $dataResult ? $dataResult->fetch_all(MYSQLI_ASSOC) : [];
+                    $dataStmt->close();
+                }
+
+                $countStmt = $this->conn->prepare("SELECT COUNT(*) AS total FROM applications a WHERE $fbWhereSql");
+                if (!$countStmt) {
+                    return ['status' => 'error', 'message' => 'Prepare failed: ' . $this->conn->error];
+                }
+                $countStmt->bind_param($fbTypes, ...$fbParams);
+                $countStmt->execute();
+                $countResult = $countStmt->get_result();
+                $totalRow = $countResult ? $countResult->fetch_assoc() : null;
+                $total = (int)($totalRow['total'] ?? 0);
+                $countStmt->close();
+
+                $total_pages = $records_per_page > 0 ? (int)ceil($total / $records_per_page) : 0;
+                return [
+                    'status' => 'success',
+                    'data' => $data,
+                    'total_pages' => $total_pages,
+                    'total_records' => $total
+                ];
+            } catch (mysqli_sql_exception $e2) {
+                error_log('[ApplicationManager::fetchAllApplications fallback] ' . $e2->getMessage());
+                return [
+                    'status' => 'error',
+                    'message' => 'ডাটাবেস কোয়েরি চালাতে সমস্যা হয়েছে। সার্ভার অ্যাডমিনিস্ট্রেটরকে জানান (MySQL tmpdir/ডিস্ক সমস্যা হতে পারে)।'
+                ];
+            }
         }
     }
 
