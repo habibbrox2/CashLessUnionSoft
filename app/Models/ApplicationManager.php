@@ -286,33 +286,43 @@ class ApplicationManager
         $params[] = $offset;
         $params[] = $records_per_page;
         $types .= 'ii';
-        $stmt = $this->conn->prepare($sql);
-        if (!$stmt) {
-            return ['status' => 'error', 'message' => 'Prepare failed: ' . $this->conn->error];
+        try {
+            $stmt = $this->conn->prepare($sql);
+            if (!$stmt) {
+                return ['status' => 'error', 'message' => 'Prepare failed: ' . $this->conn->error];
+            }
+            $stmt->bind_param($types, ...$params);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            $data = $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
+            $stmt->close();
+            // Count query
+            $count_sql = "SELECT COUNT(*) AS total FROM applications a " . $joins . " WHERE $where_sql";
+            $count_stmt = $this->conn->prepare($count_sql);
+            if (!$count_stmt) {
+                return ['status' => 'error', 'message' => 'Prepare failed: ' . $this->conn->error];
+            }
+            $count_types = substr($types, 0, strlen($types) - 2); // Remove ii for offset/limit
+            $count_stmt->bind_param($count_types, ...array_slice($params, 0, count($params) - 2));
+            $count_stmt->execute();
+            $countResult = $count_stmt->get_result();
+            $totalRow = $countResult ? $countResult->fetch_assoc() : null;
+            $total = (int)($totalRow['total'] ?? 0);
+            $count_stmt->close();
+            $total_pages = $records_per_page > 0 ? (int)ceil($total / $records_per_page) : 0;
+            return [
+                'status' => 'success',
+                'data' => $data,
+                'total_pages' => $total_pages,
+                'total_records' => $total
+            ];
+        } catch (mysqli_sql_exception $e) {
+            error_log('[ApplicationManager::fetchAllApplications] ' . $e->getMessage());
+            return [
+                'status' => 'error',
+                'message' => 'ডাটাবেস কোয়েরি চালাতে সমস্যা হয়েছে। সার্ভার অ্যাডমিনিস্ট্রেটরকে জানান (MySQL tmpdir/ডিস্ক সমস্যা হতে পারে)।'
+            ];
         }
-        $stmt->bind_param($types, ...$params);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        $data = $result->fetch_all(MYSQLI_ASSOC);
-        $stmt->close();
-        // Count query
-        $count_sql = "SELECT COUNT(*) AS total FROM applications a " . $joins . " WHERE $where_sql";
-        $count_stmt = $this->conn->prepare($count_sql);
-        if (!$count_stmt) {
-            return ['status' => 'error', 'message' => 'Prepare failed: ' . $this->conn->error];
-        }
-        $count_types = substr($types, 0, strlen($types) - 2); // Remove ii for offset/limit
-        $count_stmt->bind_param($count_types, ...array_slice($params, 0, count($params) - 2));
-        $count_stmt->execute();
-        $total = $count_stmt->get_result()->fetch_assoc()['total'];
-        $count_stmt->close();
-        $total_pages = ceil($total / $records_per_page);
-        return [
-            'status' => 'success',
-            'data' => $data,
-            'total_pages' => $total_pages,
-            'total_records' => $total
-        ];
     }
 
     /**
