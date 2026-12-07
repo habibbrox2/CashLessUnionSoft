@@ -173,11 +173,63 @@ class ApplicationManager
                     GROUP BY tt.slug
                     ORDER BY tt.name_bn ASC";
 
-        if ($result = $this->conn->query($sql)) {
-            while ($row = $result->fetch_assoc()) {
-                $types[] = $row;
+        try {
+            if ($result = $this->conn->query($sql)) {
+                while ($row = $result->fetch_assoc()) {
+                    $types[] = $row;
+                }
+                $result->free();
             }
-            $result->free();
+        } catch (mysqli_sql_exception $e) {
+            if (!$this->isTmpdirError($e)) {
+                throw $e;
+            }
+            error_log('[ApplicationManager::CertificateTypeLists fallback] ' . $e->getMessage());
+
+            $counts = [];
+            $countSql = "SELECT certificate_type AS ct FROM applications a WHERE 1=1";
+            $countParams = [];
+            $countTypes = '';
+            if ($union_id !== null) {
+                $countSql .= " AND a.union_id = ?";
+                $countParams[] = (int)$union_id;
+                $countTypes = 'i';
+            }
+            $countStmt = $this->conn->prepare($countSql);
+            if ($countStmt) {
+                if ($countParams) {
+                    $countStmt->bind_param($countTypes, ...$countParams);
+                }
+                $countStmt->execute();
+                $countStmt->bind_result($ct);
+                while ($countStmt->fetch()) {
+                    $key = (string)$ct;
+                    $counts[$key] = ($counts[$key] ?? 0) + 1;
+                }
+                $countStmt->close();
+            }
+
+            $termStmt = $this->conn->prepare("SELECT slug, name_bn, name_en, name_bl FROM term_translations WHERE is_certificate_type = 1");
+            if ($termStmt) {
+                $termStmt->execute();
+                foreach ($termStmt->get_result()->fetch_all(MYSQLI_ASSOC) as $term) {
+                    $slug = (string)$term['slug'];
+                    $types[] = [
+                        'certificate_type'     => $slug,
+                        'certificate_type_bn'  => $term['name_bn'],
+                        'certificate_type_en'  => $term['name_en'],
+                        'certificate_type_bl'  => $term['name_bl'],
+                        'type_url'             => strtolower(str_replace(
+                            [' ', '/', '_', '.'],
+                            ['-', '-', '-', ''],
+                            (string)$term['name_bl']
+                        )),
+                        'total_applications'   => $counts[$slug] ?? 0,
+                    ];
+                }
+                $termStmt->close();
+            }
+            usort($types, static fn($a, $b) => strcmp((string)($a['certificate_type_bn'] ?? ''), (string)($b['certificate_type_bn'] ?? '')));
         }
 
         return $types;
