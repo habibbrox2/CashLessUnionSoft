@@ -1198,6 +1198,7 @@ class ApplicationService
 
         // --- Sonod number determination (3-tier) ---
         $sonod_number = null;
+        $approvalStep = 'sonod_determination';
         $posted_license_number = trim((string)($post['license_number'] ?? ''));
         try {
             if ($posted_license_number !== '') {
@@ -1211,11 +1212,13 @@ class ApplicationService
             } elseif (!empty($application['sonod_number'])) {
                 $sonod_number = sanitize_input($application['sonod_number']);
             } elseif (!empty($union_code)) {
+                $approvalStep = 'generate_sonod_number';
                 $sonod_number = generateSonodNumber('applications', $union_code);
             } else {
                 throw new \RuntimeException('লাইসেন্স নম্বর তৈরি করা যাচ্ছে না, কারণ ইউনিয়ন কোড পাওয়া যায়নি।');
             }
         } catch (\Throwable $e) {
+            error_log('[ApplicationService::approveApplication][' . $approvalStep . '] ' . $e->getMessage());
             $response = [
                 'status' => 'error',
                 'message' => $e->getMessage(),
@@ -1232,6 +1235,7 @@ class ApplicationService
 
         // --- Duplicate sonod number check ---
         if (!empty($sonod_number)) {
+            $approvalStep = 'duplicate_sonod_check';
             $existingSonod = $this->appManager->getApplicationBySonodNumber($sonod_number);
             if ($existingSonod && ($existingSonod['application_id'] ?? null) !== $applicationId) {
                 return [
@@ -1274,9 +1278,11 @@ class ApplicationService
         // --- Transaction ---
         $this->mysqli->begin_transaction();
         try {
+            $approvalStep = 'manager_approve_application';
             $result = $this->appManager->approveApplication($applicationId, $data, $sonod_number, $unionId, $certificate_type);
 
             if ($certificate_type === 'trade') {
+                $approvalStep = 'approve_trade_business_meta';
                 $this->approveTradeBusinessMeta($applicationId, $post, $unionId);
             }
 
@@ -1302,6 +1308,7 @@ class ApplicationService
             ];
         } catch (\Exception $e) {
             $this->mysqli->rollback();
+            error_log('[ApplicationService::approveApplication][' . $approvalStep . '] ' . $e->getMessage());
             $response = [
                 'status'  => 'error',
                 'message' => 'অনুমোদনে সমস্যা হয়েছে: ' . $e->getMessage(),
