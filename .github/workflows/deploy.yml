@@ -161,6 +161,7 @@ jobs:
           ENV_FILE: ${{ secrets.ENV_FILE }}
           MCP_API_TOKEN: ${{ secrets.MCP_API_TOKEN }}
           MCP_SIGNING_SECRET: ${{ secrets.MCP_SIGNING_SECRET }}
+          CHAT_SESSION_SECRET: ${{ secrets.CHAT_SESSION_SECRET }}
           MCP_DOWNLOAD_TTL: ${{ vars.MCP_DOWNLOAD_TTL || '900' }}
         run: |
           if [ -z "$ENV_FILE" ]; then
@@ -173,6 +174,9 @@ jobs:
           fi
           if [ -n "$MCP_SIGNING_SECRET" ] && ! grep -q '^MCP_SIGNING_SECRET=' .env; then
             printf 'MCP_SIGNING_SECRET=%s\n' "$MCP_SIGNING_SECRET" >> .env
+          fi
+          if [ -n "$CHAT_SESSION_SECRET" ] && ! grep -q '^CHAT_SESSION_SECRET=' .env; then
+            printf 'CHAT_SESSION_SECRET=%s\n' "$CHAT_SESSION_SECRET" >> .env
           fi
           if ! grep -q '^MCP_DOWNLOAD_TTL=' .env; then
             printf 'MCP_DOWNLOAD_TTL=%s\n' "$MCP_DOWNLOAD_TTL" >> .env
@@ -244,6 +248,8 @@ jobs:
           else
             LFTP_SET="$LFTP_SET set ftp:ssl-allow no;"
           fi
+          mkdir -p remote-log-archive
+          (cd remote-log-archive && lftp -u "$FTP_USERNAME","$FTP_PASSWORD" -p "$FTP_PORT" "$FTP_HOST" -e "$LFTP_SET cd $REMOTE_DIR; mget *.log; bye") || echo "Warning: remote log archive skipped/failed."
           lftp -u "$FTP_USERNAME","$FTP_PASSWORD" -p "$FTP_PORT" "$FTP_HOST" -e "$LFTP_SET cd $REMOTE_DIR; glob -a rm -f -- *.log; bye" || echo "Warning: remote log clear skipped/failed (directory may not exist)."
 
       - name: Deploy via FTP
@@ -280,6 +286,15 @@ jobs:
             *.md
             .editorconfig
 
+
+      - name: Archive remote logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: remote-logs-${{ github.run_id }}
+          path: remote-log-archive/
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Report deployment result
         if: always()

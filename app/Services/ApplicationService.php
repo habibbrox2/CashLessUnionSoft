@@ -342,7 +342,6 @@ class ApplicationService
             if (stripos($e->getMessage(), 'tmp') === false && stripos($e->getMessage(), 'Errcode: 30') === false) {
                 throw $e;
             }
-            error_log('[ApplicationService::getUnionMembersForApproval fallback] ' . $e->getMessage());
             $fb = $this->mysqli->prepare("
                 SELECT u.user_id, u.name_bn, u.name_en, u.role_id,
                        u.phone_number AS phone, u.email, u.ward_no,
@@ -1241,7 +1240,9 @@ class ApplicationService
             error_log('[ApplicationService::approveApplication][' . $approvalStep . '] ' . $e->getMessage());
             $response = [
                 'status' => 'error',
-                'message' => $e->getMessage(),
+                'message' => ($e instanceof \mysqli_sql_exception)
+                    ? 'সনদ নম্বর তৈরি করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'
+                    : $e->getMessage(),
             ];
             if ($isSuperAdmin) {
                 $response['debug'] = [
@@ -1331,7 +1332,7 @@ class ApplicationService
             error_log('[ApplicationService::approveApplication][' . $approvalStep . '] ' . $e->getMessage());
             $response = [
                 'status'  => 'error',
-                'message' => 'অনুমোদনে সমস্যা হয়েছে: ' . $e->getMessage(),
+                'message' => 'অনুমোদনে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।',
             ];
             if ($isSuperAdmin) {
                 $response['debug'] = [

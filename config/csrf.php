@@ -103,7 +103,7 @@ if (!function_exists('autoVerifyCsrf')) {
 
         if (!$valid) {
             // Log diagnostic info before rejecting
-            $sessionId = session_id();
+            $sessionId = substr((string)session_id(), 0, 8) . '...';
             $expectedToken = isset($_SESSION['csrf_token']) ? substr($_SESSION['csrf_token'], 0, 8) . '...' : 'NOT SET';
             $receivedPreview = !empty($token) ? substr($token, 0, 8) . '...' : 'EMPTY';
             $cookieToken = isset($_COOKIE['csrf_cookie']) ? substr($_COOKIE['csrf_cookie'], 0, 8) . '...' : 'NO COOKIE';
