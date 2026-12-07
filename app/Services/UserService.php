@@ -19,6 +19,25 @@ class UserService
         $this->userModel = new UserModel($mysqli);
     }
 
+    private function isUnionActive(int $unionId): bool
+    {
+        if ($unionId <= 0) {
+            return false;
+        }
+
+        $stmt = $this->mysqli->prepare("SELECT is_active FROM unions WHERE union_id = ? LIMIT 1");
+        if (!$stmt) {
+            return false;
+        }
+
+        $stmt->bind_param('i', $unionId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        return $row && (int)($row['is_active'] ?? 0) === 1;
+    }
+
     // =====================================================================
     // PROFILE OPERATIONS
     // =====================================================================
@@ -123,6 +142,11 @@ class UserService
         if (!$data['password']) $errors[] = 'পাসওয়ার্ড প্রয়োজন';
         if ($data['password'] !== $data['confirm_password']) $errors[] = 'পাসওয়ার্ড মিলছে না';
         if ($data['role_id'] <= 0) $errors[] = 'সঠিক রোল নির্বাচন করুন';
+
+        $unionId = isset($data['union_id']) ? (int)$data['union_id'] : 0;
+        if ($unionId > 0 && !$this->isUnionActive($unionId)) {
+            $errors[] = '????????? ????????? ??????????? ??????? ??????? ???????? ?????';
+        }
 
         if ($userModel->usernameExists($data['username'])) $errors[] = 'এই ব্যবহারকারীর নাম ইতিমধ্যে ব্যবহৃত হয়েছে';
         if ($userModel->emailExists($data['email'])) $errors[] = 'এই ইমেইল ইতিমধ্যে ব্যবহৃত হয়েছে';

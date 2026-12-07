@@ -277,7 +277,9 @@ class ApplicationManager
             $joins .= " LEFT JOIN business_type bt ON bm.business_type_id = bt.id";
         }
 
-        $sql = "SELECT $selectFields
+        // Two-phase query to avoid large temp tables on constrained MySQL servers:
+        // 1) fetch matching IDs (small row width), 2) fetch full rows for those IDs.
+        $idSql = "SELECT a.id
                         FROM applications a
                         $joins
                         WHERE $where_sql
@@ -287,15 +289,37 @@ class ApplicationManager
         $params[] = $records_per_page;
         $types .= 'ii';
         try {
-            $stmt = $this->conn->prepare($sql);
+            $stmt = $this->conn->prepare($idSql);
             if (!$stmt) {
                 return ['status' => 'error', 'message' => 'Prepare failed: ' . $this->conn->error];
             }
             $stmt->bind_param($types, ...$params);
             $stmt->execute();
             $result = $stmt->get_result();
-            $data = $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
+            $idRows = $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
             $stmt->close();
+
+            $ids = array_values(array_filter(array_map(static fn($r) => isset($r['id']) ? (int)$r['id'] : 0, $idRows), static fn($v) => $v > 0));
+            $data = [];
+            if (!empty($ids)) {
+                $placeholders = implode(',', array_fill(0, count($ids), '?'));
+                $idTypes = str_repeat('i', count($ids));
+                $dataSql = "SELECT $selectFields
+                        FROM applications a
+                        $joins
+                        WHERE a.id IN ($placeholders)
+                        ORDER BY a.$sort_by $sort_order";
+                $dataStmt = $this->conn->prepare($dataSql);
+                if (!$dataStmt) {
+                    return ['status' => 'error', 'message' => 'Prepare failed: ' . $this->conn->error];
+                }
+                $dataStmt->bind_param($idTypes, ...$ids);
+                $dataStmt->execute();
+                $dataResult = $dataStmt->get_result();
+                $data = $dataResult ? $dataResult->fetch_all(MYSQLI_ASSOC) : [];
+                $dataStmt->close();
+            }
+
             // Count query
             $count_sql = "SELECT COUNT(*) AS total FROM applications a " . $joins . " WHERE $where_sql";
             $count_stmt = $this->conn->prepare($count_sql);
