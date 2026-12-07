@@ -1,4 +1,4 @@
-﻿name: Deploy to Shared Hosting
+name: Deploy to Shared Hosting
 
 on:
   workflow_dispatch:
@@ -45,6 +45,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -140,6 +142,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -219,6 +223,28 @@ jobs:
             printf 'Missing required FTP secret(s): %s\n' "${missing[*]}"
             exit 1
           fi
+
+      - name: Clear remote application logs
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PORT: ${{ secrets.FTP_PORT }}
+          FTP_PROTOCOL: ${{ secrets.FTP_PROTOCOL }}
+          FTP_REMOTE_DIR: ${{ secrets.FTP_REMOTE_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lftp >/dev/null
+          REMOTE_DIR="${FTP_REMOTE_DIR%/}/storage/logs"
+          LFTP_SET="set ftp:passive-mode on; set net:max-retries 2; set net:timeout 20;"
+          if [ "${FTP_PROTOCOL}" = "ftps" ] || [ "${FTP_PROTOCOL}" = "ftps-legacy" ]; then
+            LFTP_SET="$LFTP_SET set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate no;"
+          else
+            LFTP_SET="$LFTP_SET set ftp:ssl-allow no;"
+          fi
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" -p "$FTP_PORT" "$FTP_HOST" -e "$LFTP_SET cd $REMOTE_DIR; glob -a rm -f -- *.log; bye" || echo "Warning: remote log clear skipped/failed (directory may not exist)."
 
       - name: Deploy via FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5

@@ -254,6 +254,35 @@ $router->post('/unions/edit/{id}', function ($id) use ($mysqli, $unionModel, $au
 });
 
 // ================================================================
+// TOGGLE STATUS
+// ================================================================
+$router->post('/unions/{id}/toggle-status', function ($id) use ($unionModel, $authService) {
+    $authService->ensureCan('manage_unions', 'unions');
+    header('Content-Type: application/json');
+
+    $union = $unionModel->getById((int)$id);
+    if (!$union) {
+        echo json_encode(['success' => false, 'message' => 'ইউনিয়ন পাওয়া যায়নি।']);
+        exit;
+    }
+
+    $newStatus = ((int)($union['is_active'] ?? 0) === 1) ? 0 : 1;
+    $updated = $unionModel->setActiveStatus((int)$id, $newStatus);
+
+    if (!$updated) {
+        echo json_encode(['success' => false, 'message' => 'স্ট্যাটাস আপডেট করা যায়নি।']);
+        exit;
+    }
+
+    echo json_encode([
+        'success' => true,
+        'is_active' => $newStatus,
+        'message' => $newStatus === 1 ? 'ইউনিয়ন সক্রিয় করা হয়েছে।' : 'ইউনিয়ন নিষ্ক্রিয় করা হয়েছে।',
+    ]);
+    exit;
+});
+
+// ================================================================
 // DELETE
 // ================================================================
 $router->post('/unions/delete/{id}', function ($id) use ($mysqli, $authService) {

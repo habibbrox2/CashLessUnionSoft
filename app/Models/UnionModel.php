@@ -187,4 +187,18 @@ class UnionModel {
         }
         return $withWhere ? 'WHERE 1=1' : '';
     }
+
+    public function setActiveStatus(int $id, int $isActive): bool
+    {
+        $stmt = $this->mysqli->prepare("UPDATE unions SET is_active = ? WHERE union_id = ?");
+        if (!$stmt) {
+            return false;
+        }
+
+        $stmt->bind_param('ii', $isActive, $id);
+        $ok = $stmt->execute();
+        $stmt->close();
+
+        return (bool)$ok;
+    }
 }

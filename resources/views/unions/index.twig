@@ -7,11 +7,11 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
         <div>
             <h2 class="fw-bold text-primary mb-1">{{ header_title }}</h2>
-            <div class="d-flex flex-wrap gap-2 small">
-                <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-2">মোট ইউনিয়ন: {{ filterOptions.summary.total|default(0) }}</span>
-                <span class="badge bg-success-subtle text-success rounded-pill px-3 py-2">সক্রিয়: {{ filterOptions.summary.active|default(0) }}</span>
-                <span class="badge bg-danger-subtle text-danger rounded-pill px-3 py-2">নিষ্ক্রিয়: {{ filterOptions.summary.inactive|default(0) }}</span>
-                <span class="badge bg-light text-dark border rounded-pill px-3 py-2">ফলাফল: {{ totalResults|default(0) }}</span>
+                        <div class="d-flex flex-wrap gap-2 small">
+                <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-2">??? ???????: <span id="unionSummaryTotal">{{ filterOptions.summary.total|default(0) }}</span></span>
+                <span class="badge bg-success-subtle text-success rounded-pill px-3 py-2">???????: <span id="unionSummaryActive">{{ filterOptions.summary.active|default(0) }}</span></span>
+                <span class="badge bg-danger-subtle text-danger rounded-pill px-3 py-2">??????????: <span id="unionSummaryInactive">{{ filterOptions.summary.inactive|default(0) }}</span></span>
+                <span class="badge bg-light text-dark border rounded-pill px-3 py-2">?????: {{ totalResults|default(0) }}</span>
             </div>
         </div>
         <a href="/unions/add" class="btn btn-success btn-md shadow-sm rounded-3">
@@ -185,11 +185,24 @@
             <div class="col-lg-4 col-md-6 col-sm-12">
                 <div class="card shadow-sm border-0 rounded-4 h-100 union-card">
                     <div class="card-body d-flex flex-column p-4">
-                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
                             <div>
                                 <h5 class="card-title mb-1 fw-bold text-dark">{{ union.union_name_bn }}</h5>
                                 <h6 class="text-muted small mb-0">{{ union.union_name_en }}</h6>
                             </div>
+                            <div class="form-check form-switch m-0 text-end union-status-switch-wrap">
+                                <input class="form-check-input union-status-toggle" type="checkbox" role="switch"
+                                       id="unionStatus{{ union.union_id }}"
+                                       data-id="{{ union.union_id }}"
+                                       data-name="{{ union.union_name_bn|e('html_attr') }}"
+                                       {{ union.is_active ? 'checked' : '' }}>
+                                <label class="form-check-label small fw-semibold {{ union.is_active ? 'text-success' : 'text-danger' }}"
+                                       for="unionStatus{{ union.union_id }}"
+                                       id="unionStatusLabel{{ union.union_id }}">
+                                    {{ union.is_active ? '???????' : '??????????' }}
+                                </label>
+                            </div>
+                        </div>
                             <span class="badge {{ union.is_active ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-danger-subtle text-danger border border-danger-subtle' }} rounded-pill">
                                 {{ union.is_active ? 'সক্রিয়' : 'নিষ্ক্রিয়' }}
                             </span>
@@ -286,6 +299,16 @@
     box-shadow: 0 4px 12px rgba(0,0,0,0.1);
 }
 
+.union-status-switch-wrap .form-check-input {
+    cursor: pointer;
+    width: 2.5em;
+    height: 1.35em;
+}
+.union-status-switch-wrap .form-check-label {
+    cursor: pointer;
+    user-select: none;
+}
+
 .card-title {
     font-weight: 600;
 }
@@ -370,6 +393,101 @@ ul.list-unstyled li {
     })();
 
     // Scroll to top handled globally by script.js
+
+    // Toggle union status (on/off)
+    document.querySelectorAll('.union-status-toggle').forEach(toggle => {
+        toggle.addEventListener('change', async function () {
+            const unionId = this.dataset.id;
+            const unionName = this.dataset.name || '';
+            const previousChecked = !this.checked;
+            const input = this;
+            const label = document.getElementById('unionStatusLabel' + unionId);
+
+            input.disabled = true;
+            try {
+                const fd = new FormData();
+                fd.append('csrf_token', '{{ csrf_token }}');
+
+                const res = await fetch('/unions/' + unionId + '/toggle-status', {
+                    method: 'POST',
+                    body: fd,
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                });
+
+                let data = null;
+                const contentType = res.headers.get('content-type') || '';
+                if (contentType.includes('application/json')) {
+                    data = await res.json();
+                }
+
+                if (!res.ok || !data || !data.success) {
+                    input.checked = previousChecked;
+                    const msg = (data && (data.message || data.error))
+                        || (res.status === 403 ? '?????? ??? ?? CSRF ????? ?????? ??????? ??? ??????? ??? ???? ?????? ?????'
+                        : res.status === 401 ? '???? ??? ??????? ???? ???? ?????'
+                        : '????????? ????? ??? ???????');
+                    throw new Error(msg);
+                }
+
+                const isActive = Number(data.is_active) === 1;
+                input.checked = isActive;
+                if (label) {
+                    label.textContent = isActive ? '???????' : '??????????';
+                    label.classList.toggle('text-success', isActive);
+                    label.classList.toggle('text-danger', !isActive);
+                }
+
+                // Update top summary counts without reload
+                if (previousChecked !== isActive) {
+                    const activeEl = document.getElementById('unionSummaryActive');
+                    const inactiveEl = document.getElementById('unionSummaryInactive');
+                    const activeCount = activeEl ? parseInt(activeEl.textContent, 10) || 0 : 0;
+                    const inactiveCount = inactiveEl ? parseInt(inactiveEl.textContent, 10) || 0 : 0;
+                    if (activeEl && inactiveEl) {
+                        if (isActive) {
+                            activeEl.textContent = String(activeCount + 1);
+                            inactiveEl.textContent = String(Math.max(0, inactiveCount - 1));
+                        } else {
+                            activeEl.textContent = String(Math.max(0, activeCount - 1));
+                            inactiveEl.textContent = String(inactiveCount + 1);
+                        }
+                    }
+                }
+
+                if (window.Swal && typeof Swal.fire === 'function') {
+                    Swal.fire({
+                        toast: true,
+                        position: 'top-end',
+                        icon: 'success',
+                        title: data.message || (isActive ? '??????? ??? ??????' : '?????????? ??? ??????'),
+                        showConfirmButton: false,
+                        timer: 1800,
+                        timerProgressBar: true
+                    });
+                }
+            } catch (err) {
+                input.checked = previousChecked;
+                if (label) {
+                    const isActive = input.checked;
+                    label.textContent = isActive ? '???????' : '??????????';
+                    label.classList.toggle('text-success', isActive);
+                    label.classList.toggle('text-danger', !isActive);
+                }
+                if (window.Swal && typeof Swal.fire === 'function') {
+                    Swal.fire({
+                        icon: 'error',
+                        title: '??????',
+                        text: (err && err.message) ? err.message : '????????? ????? ??? ???????',
+                        confirmButtonText: '??? ???'
+                    });
+                } else {
+                    alert((err && err.message) ? err.message : 'Status update failed');
+                }
+            } finally {
+                input.disabled = false;
+            }
+        });
+    });
 
     // Delete union with SweetAlert confirmation
     document.querySelectorAll('.delete-union-btn').forEach(btn => {
