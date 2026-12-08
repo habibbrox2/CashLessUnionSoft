@@ -4,26 +4,66 @@
 {% block content %}
 
 <div class="container py-5 modern-union">
+
+    <!-- Page Header -->
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
         <div>
             <h2 class="fw-bold text-primary mb-1">{{ header_title }}</h2>
-                        <div class="d-flex flex-wrap gap-2 small">
-                <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-2">??? ???????: <span id="unionSummaryTotal">{{ filterOptions.summary.total|default(0) }}</span></span>
-                <span class="badge bg-success-subtle text-success rounded-pill px-3 py-2">???????: <span id="unionSummaryActive">{{ filterOptions.summary.active|default(0) }}</span></span>
-                <span class="badge bg-danger-subtle text-danger rounded-pill px-3 py-2">??????????: <span id="unionSummaryInactive">{{ filterOptions.summary.inactive|default(0) }}</span></span>
-                <span class="badge bg-light text-dark border rounded-pill px-3 py-2">?????: {{ totalResults|default(0) }}</span>
-            </div>
+            <p class="text-muted mb-0">সক্রিয় ও নিষ্ক্রিয় ইউনিয়ন ব্যবস্থাপনা করুন — cooperative unions overview</p>
         </div>
         <a href="/unions/add" class="btn btn-success btn-md shadow-sm rounded-3">
             <i class="bi bi-plus-lg me-1"></i> নতুন ইউনিয়ন যোগ করুন
         </a>
     </div>
 
-    <!-- Filter/Search Panel -->
+    <!-- Stats Banner -->
+    <div class="row g-3 mb-4 stats-banner">
+        <div class="col-6 col-md-4">
+            <div class="stat-card stat-card-primary">
+                <div class="stat-icon">
+                    <i class="bi bi-building"></i>
+                </div>
+                <div class="stat-info">
+                    <span class="stat-label">মোট ইউনিয়ন</span>
+                    <span class="stat-value" id="unionSummaryTotal">{{ filterOptions.summary.total|default(0) }}</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4">
+            <div class="stat-card stat-card-success">
+                <div class="stat-icon">
+                    <i class="bi bi-check-circle"></i>
+                </div>
+                <div class="stat-info">
+                    <span class="stat-label">সক্রিয়</span>
+                    <span class="stat-value" id="unionSummaryActive">{{ filterOptions.summary.active|default(0) }}</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4">
+            <div class="stat-card stat-card-danger">
+                <div class="stat-icon">
+                    <i class="bi bi-x-circle"></i>
+                </div>
+                <div class="stat-info">
+                    <span class="stat-label">নিষ্ক্রিয়</span>
+                    <span class="stat-value" id="unionSummaryInactive">{{ filterOptions.summary.inactive|default(0) }}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {% if message %}
+        <div class="alert alert-{{ status }} rounded-3 shadow-sm d-flex align-items-center">
+            <i class="bi bi-info-circle-fill me-2"></i> {{ message }}
+        </div>
+    {% endif %}
+
+    <!-- Filter / Search Panel -->
     <div class="card shadow-sm border-0 rounded-4 mb-4">
         <div class="card-body p-3 p-md-4">
             <form method="get" id="unionFilterForm" class="row g-3 align-items-end">
-                <div class="col-lg-4 col-md-6 col-12">
+                <div class="col-12 col-md-6">
                     <label for="unionSearchInput" class="form-label small fw-semibold text-muted mb-1">সার্চ (নাম, কোড, মোবাইল, ইমেইল, ঠিকানা)</label>
                     <div class="input-group">
                         <span class="input-group-text bg-light"><i class="bi bi-search text-primary"></i></span>
@@ -44,7 +84,7 @@
                     </div>
                 </div>
 
-                <div class="col-lg-2 col-md-6 col-6">
+                <div class="col-6 col-md-3">
                     <label for="filterDivision" class="form-label small fw-semibold text-muted mb-1">বিভাগ</label>
                     <select id="filterDivision" name="division" class="form-select union-auto-filter">
                         <option value="">সকল বিভাগ</option>
@@ -56,7 +96,7 @@
                     </select>
                 </div>
 
-                <div class="col-lg-3 col-md-6 col-6">
+                <div class="col-6 col-md-3">
                     <label for="filterDistrict" class="form-label small fw-semibold text-muted mb-1">জেলা</label>
                     <select id="filterDistrict" name="district" class="form-select union-auto-filter">
                         <option value="">সকল জেলা</option>
@@ -68,7 +108,7 @@
                     </select>
                 </div>
 
-                <div class="col-lg-3 col-md-6 col-12">
+                <div class="col-6 col-md-3">
                     <label for="filterUpazila" class="form-label small fw-semibold text-muted mb-1">উপজেলা</label>
                     <select id="filterUpazila" name="upazila" class="form-select union-auto-filter">
                         <option value="">সকল উপজেলা</option>
@@ -80,7 +120,7 @@
                     </select>
                 </div>
 
-                <div class="col-lg-2 col-md-4 col-6">
+                <div class="col-6 col-md-3">
                     <label for="filterStatus" class="form-label small fw-semibold text-muted mb-1">অবস্থা</label>
                     <select id="filterStatus" name="status" class="form-select union-auto-filter">
                         <option value="">সকল অবস্থা</option>
@@ -89,7 +129,7 @@
                     </select>
                 </div>
 
-                <div class="col-lg-2 col-md-4 col-6">
+                <div class="col-6 col-md-3">
                     <label for="filterWardCount" class="form-label small fw-semibold text-muted mb-1">ওয়ার্ড সংখ্যা</label>
                     <select id="filterWardCount" name="ward_count" class="form-select union-auto-filter">
                         <option value="">সকল</option>
@@ -99,10 +139,10 @@
                     </select>
                 </div>
 
-                <div class="col-lg-2 col-md-4 col-6">
+                <div class="col-6 col-md-3">
                     <label for="filterSortBy" class="form-label small fw-semibold text-muted mb-1">সর্ট করুন</label>
                     <select id="filterSortBy" name="sortBy" class="form-select union-auto-filter">
-                        <option value="union_name_bn" {% if sortBy == 'union_name_bn' %}selected{% endif %}>ইউনিয়নের নাম (বাংলা)</option>
+                        <option value="union_name_bn" {% if sortBy == 'union_name_bn' %}selected{% endif %}>ইউনিয়নের নাম (বাংলা)</option>
                         <option value="union_name_en" {% if sortBy == 'union_name_en' %}selected{% endif %}>Union Name (EN)</option>
                         <option value="union_code" {% if sortBy == 'union_code' %}selected{% endif %}>ইউনিয়ন কোড</option>
                         <option value="upazila_name_en" {% if sortBy == 'upazila_name_en' %}selected{% endif %}>উপজেলা</option>
@@ -113,7 +153,7 @@
                     </select>
                 </div>
 
-                <div class="col-lg-2 col-md-4 col-6">
+                <div class="col-6 col-md-3">
                     <label for="filterSortDir" class="form-label small fw-semibold text-muted mb-1">ক্রম</label>
                     <select id="filterSortDir" name="sortDir" class="form-select union-auto-filter">
                         <option value="ASC" {% if sortDir == 'ASC' %}selected{% endif %}>আরোহী (A-Z)</option>
@@ -121,7 +161,7 @@
                     </select>
                 </div>
 
-                <div class="col-lg-1 col-md-4 col-4">
+                <div class="col-6 col-md-3">
                     <label for="filterLimit" class="form-label small fw-semibold text-muted mb-1">প্রতি পেজ</label>
                     <select id="filterLimit" name="limit" class="form-select union-auto-filter">
                         <option value="6" {% if limit == 6 %}selected{% endif %}>6</option>
@@ -133,7 +173,7 @@
                     </select>
                 </div>
 
-                <div class="col-lg-3 col-md-4 col-8 d-flex gap-2">
+                <div class="col-12 d-flex gap-2">
                     <button type="submit" class="btn btn-primary flex-fill shadow-sm">
                         <i class="bi bi-funnel-fill me-1"></i> ফিল্টার করুন
                     </button>
@@ -160,9 +200,9 @@
                     <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-1">উপজেলা: {{ filters.upazila }}</span>
                 {% endif %}
                 {% if filters.status == '1' %}
-                    <span class="badge bg-success-subtle text-success rounded-pill px-3 py-1">অবস্থা: সক্রিয়</span>
+                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-1">অবস্থা: সক্রিয়</span>
                 {% elseif filters.status == '0' %}
-                    <span class="badge bg-danger-subtle text-danger rounded-pill px-3 py-1">অবস্থা: নিষ্ক্রিয়</span>
+                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-1">অবস্থা: নিষ্ক্রিয়</span>
                 {% endif %}
                 {% if filters.ward_count %}
                     <span class="badge bg-secondary-subtle text-secondary rounded-pill px-3 py-1">ওয়ার্ড: {{ filters.ward_count }}</span>
@@ -173,63 +213,71 @@
         </div>
     </div>
 
-    {% if message %}
-        <div class="alert alert-{{ status }} rounded-3 shadow-sm d-flex align-items-center">
-            <i class="bi bi-info-circle-fill me-2"></i> {{ message }}
-        </div>
-    {% endif %}
-
     <!-- Card Grid -->
     <div class="row g-4">
         {% for union in unions %}
             <div class="col-lg-4 col-md-6 col-sm-12">
                 <div class="card shadow-sm border-0 rounded-4 h-100 union-card">
-                    <div class="card-body d-flex flex-column p-4">
-                                                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                    <div class="card-body p-4 d-flex flex-column">
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
                             <div>
                                 <h5 class="card-title mb-1 fw-bold text-dark">{{ union.union_name_bn }}</h5>
                                 <h6 class="text-muted small mb-0">{{ union.union_name_en }}</h6>
                             </div>
                             <div class="form-check form-switch m-0 text-end union-status-switch-wrap">
                                 <input class="form-check-input union-status-toggle" type="checkbox" role="switch"
-                                       id="unionStatus{{ union.union_id }}"
-                                       data-id="{{ union.union_id }}"
-                                       data-name="{{ union.union_name_bn|e('html_attr') }}"
+                                       id="unionStatus{{ union.union_id }}" data-id="{{ union.union_id }}" data-name="{{ union.union_name_bn|e('html_attr') }}"
                                        {{ union.is_active ? 'checked' : '' }}>
                                 <label class="form-check-label small fw-semibold {{ union.is_active ? 'text-success' : 'text-danger' }}"
-                                       for="unionStatus{{ union.union_id }}"
-                                       id="unionStatusLabel{{ union.union_id }}">
-                                    {{ union.is_active ? '???????' : '??????????' }}
+                                       for="unionStatus{{ union.union_id }}" id="unionStatusLabel{{ union.union_id }}">
+                                    {{ union.is_active ? 'সক্রিয়' : 'নিষ্ক্রিয়' }}
                                 </label>
                             </div>
                         </div>
-                            <span class="badge {{ union.is_active ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-danger-subtle text-danger border border-danger-subtle' }} rounded-pill">
+
+                        <div class="d-flex flex-wrap gap-2 mb-3">
+                            <span class="badge rounded-pill {{ union.is_active ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-danger-subtle text-danger border border-danger-subtle' }}" id="unionStatusPill{{ union.union_id }}">
                                 {{ union.is_active ? 'সক্রিয়' : 'নিষ্ক্রিয়' }}
                             </span>
-                        </div>
-                        <div class="mb-3 d-flex flex-wrap gap-2">
                             {% if union.union_code %}
                                 <span class="badge bg-primary-subtle text-primary rounded-pill">কোড: {{ union.union_code }}</span>
                             {% endif %}
                             <span class="badge bg-light text-secondary border rounded-pill">{{ union.ward_count ?: '০' }} টি ওয়ার্ড</span>
+                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill">
+                                {{ union.upazila_name_bn ?: union.upazila_name_en ?: '-' }} · {{ union.district_name_bn ?: union.district_name_en ?: '-' }}
+                            </span>
                         </div>
-                        <ul class="list-unstyled small mb-3 flex-grow-1 d-flex flex-column gap-1">
-                            <li><i class="bi bi-geo-alt-fill me-2 text-primary"></i>{{ union.upazila_name_bn ?: union.upazila_name_en ?: '-' }}, {{ union.district_name_bn ?: union.district_name_en ?: '-' }}</li>
-                            <li><i class="bi bi-building me-2 text-primary"></i>{{ union.division_name_bn ?: union.division_name_en ?: '-' }}</li>
-                            <li><i class="bi bi-envelope-fill me-2 text-primary"></i>{{ union.email ?: '-' }}</li>
-                            <li><i class="bi bi-telephone-fill me-2 text-primary"></i>{{ union.phone ?: '-' }}</li>
-                            <li>
-                                {% if union.website %}
-                                    <i class="bi bi-globe2 me-2 text-primary"></i>
-                                    <a href="{{ union.website }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none">
-                                        {{ union.website|replace({'https://':'','http://':''})|slice(0, 28) }}{% if union.website|length > 28 %}...{% endif %}
-                                    </a>
-                                {% else %}
-                                    <i class="bi bi-globe2 me-2 text-muted"></i>-
-                                {% endif %}
+
+                        <ul class="union-meta list-unstyled small mb-3 flex-grow-1 d-flex flex-column gap-2">
+                            <li class="d-flex align-items-start">
+                                <i class="bi bi-geo-alt-fill me-2 text-primary"></i>
+                                <span>{{ union.upazila_name_bn ?: union.upazila_name_en ?: '-' }}, {{ union.district_name_bn ?: union.district_name_en ?: '-' }}</span>
+                            </li>
+                            <li class="d-flex align-items-start">
+                                <i class="bi bi-building me-2 text-primary"></i>
+                                <span>{{ union.division_name_bn ?: union.division_name_en ?: '-' }}</span>
+                            </li>
+                            <li class="d-flex align-items-start">
+                                <i class="bi bi-envelope-fill me-2 text-primary"></i>
+                                <span>{{ union.email ?: '-' }}</span>
+                            </li>
+                            <li class="d-flex align-items-start">
+                                <i class="bi bi-telephone-fill me-2 text-primary"></i>
+                                <span>{{ union.phone ?: '-' }}</span>
+                            </li>
+                            <li class="d-flex align-items-start">
+                                <i class="bi bi-globe2 me-2 text-primary"></i>
+                                <span>
+                                    {% if union.website %}
+                                        <a href="{{ union.website }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none">{{ union.website|replace({'https://':'','http://':''})|slice(0, 28) }}{% if union.website|length > 28 %}...{% endif %}</a>
+                                    {% else %}
+                                        -
+                                    {% endif %}
+                                </span>
                             </li>
                         </ul>
-                        <div class="mt-auto d-flex gap-2 flex-wrap pt-2 border-top">
+
+                        <div class="mt-auto pt-3 border-top d-flex gap-2 flex-wrap">
                             <a href="/unions/view/{{ union.union_id }}" class="btn btn-outline-info btn-sm" title="বিস্তারিত দেখুন" aria-label="বিস্তারিত দেখুন">
                                 <i class="bi bi-eye-fill"></i>
                             </a>
@@ -248,8 +296,9 @@
                 </div>
             </div>
         {% else %}
-            <div class="col-12 text-center text-muted py-4">
-                কোনো ইউনিয়ন পাওয়া যায়নি।
+            <div class="col-12 text-center text-muted py-5">
+                <i class="bi bi-building-x display-3 text-muted mb-3"></i>
+                <p class="mb-0">কোনো ইউনিয়ন পাওয়া যায়নি।</p>
             </div>
         {% endfor %}
     </div>
@@ -287,17 +336,73 @@
 {% block styles %}
 <style>
 
-.glassy {
-    background: #ffffff;
-    border-radius: 0.5rem;
-    border: 1px solid #ddd;
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
+.modern-union .stats-banner .stat-card {
+    background: #fff;
+    border-radius: 16px;
+    padding: 1.25rem 1.5rem;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    border: 1px solid rgba(0,0,0,0.06);
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    position: relative;
+    overflow: hidden;
 }
+.modern-union .stats-banner .stat-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 3px;
+    opacity: 0.3;
+    transition: opacity 0.3s ease;
+}
+.modern-union .stats-banner .stat-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.08);
+}
+.modern-union .stats-banner .stat-card-primary::before { background: linear-gradient(90deg, #008B8B, #00B4B4); }
+.modern-union .stats-banner .stat-card-success::before { background: linear-gradient(90deg, #28A745, #5DD475); }
+.modern-union .stats-banner .stat-card-danger::before { background: linear-gradient(90deg, #DC3545, #F06B7A); }
 
-.union-card:hover {
-    transform: scale(1.02);
-    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+.modern-union .stats-banner .stat-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+    flex-shrink: 0;
+    transition: all 0.3s ease;
 }
+.modern-union .stats-banner .stat-card-primary .stat-icon { background: rgba(0,139,139,0.1); color: #008B8B; }
+.modern-union .stats-banner .stat-card-success .stat-icon { background: rgba(40,167,69,0.1); color: #28A745; }
+.modern-union .stats-banner .stat-card-danger .stat-icon { background: rgba(220,53,69,0.1); color: #DC3545; }
+.modern-union .stats-banner .stat-card:hover .stat-icon { transform: scale(1.1) rotate(-5deg); }
+
+.modern-union .stats-banner .stat-info { display: flex; flex-direction: column; }
+.modern-union .stats-banner .stat-label { font-size: 0.78rem; color: #6c757d; font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px; }
+.modern-union .stats-banner .stat-value { font-size: 1.05rem; font-weight: 700; color: #1e293b; }
+
+.union-card {
+    border-radius: 16px;
+    transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+.union-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 16px 40px rgba(0,0,0,0.09) !important;
+}
+.union-card .card-body { padding: 1.5rem; }
+
+.union-meta li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.35rem;
+}
+.union-meta li + li { margin-top: 0.25rem; }
 
 .union-status-switch-wrap .form-check-input {
     cursor: pointer;
@@ -309,24 +414,15 @@
     user-select: none;
 }
 
-.card-title {
-    font-weight: 600;
-}
-
 .form-control:focus, .form-select:focus {
     box-shadow: 0 0 0 0.2rem rgba(0,139,139,0.15);
     border-color: #008B8B;
 }
 
-ul.list-unstyled li {
-    margin-bottom: 0.4rem;
+@media (max-width: 768px) {
+    .union-card .card-body { padding: 1.15rem; }
 }
 
-@media (max-width: 768px) {
-    .union-card ul li {
-        font-size: 0.9rem;
-    }
-}
 </style>
 {% endblock %}
 
@@ -402,6 +498,7 @@ ul.list-unstyled li {
             const previousChecked = !this.checked;
             const input = this;
             const label = document.getElementById('unionStatusLabel' + unionId);
+            const pill = document.getElementById('unionStatusPill' + unionId);
 
             input.disabled = true;
             try {
@@ -423,18 +520,24 @@ ul.list-unstyled li {
                 if (!res.ok || !data || !data.success) {
                     input.checked = previousChecked;
                     const msg = (data && (data.message || data.error))
-                        || (res.status === 403 ? '?????? ??? ?? CSRF ????? ?????? ??????? ??? ??????? ??? ???? ?????? ?????'
-                        : res.status === 401 ? '???? ??? ??????? ???? ???? ?????'
-                        : '????????? ????? ??? ???????');
+                        || (res.status === 403 ? 'আপনার অনুমতি নেই। CSRF অনুমোদন নেই। আবার চেষ্টা করুন।'
+                        : res.status === 401 ? 'আপনার অনুমোদন নেই। অনুগ্রহ করে লগইন করুন।'
+                        : 'স্থিতি আপডেট ব্যর্থ হয়েছে।');
                     throw new Error(msg);
                 }
 
                 const isActive = Number(data.is_active) === 1;
                 input.checked = isActive;
                 if (label) {
-                    label.textContent = isActive ? '???????' : '??????????';
+                    label.textContent = isActive ? 'সক্রিয়' : 'নিষ্ক্রিয়';
                     label.classList.toggle('text-success', isActive);
                     label.classList.toggle('text-danger', !isActive);
+                }
+                if (pill) {
+                    pill.textContent = isActive ? 'সক্রিয়' : 'নিষ্ক্রিয়';
+                    pill.className = 'badge rounded-pill ' + (isActive
+                        ? 'bg-success-subtle text-success border border-success-subtle'
+                        : 'bg-danger-subtle text-danger border border-danger-subtle');
                 }
 
                 // Update top summary counts without reload
@@ -459,7 +562,7 @@ ul.list-unstyled li {
                         toast: true,
                         position: 'top-end',
                         icon: 'success',
-                        title: data.message || (isActive ? '??????? ??? ??????' : '?????????? ??? ??????'),
+                        title: data.message || (isActive ? 'ইউনিয়ন সফলভাবে সক্রিয় করা হয়েছে।' : 'ইউনিয়ন সফলভাবে নিষ্ক্রিয় করা হয়েছে।'),
                         showConfirmButton: false,
                         timer: 1800,
                         timerProgressBar: true
@@ -469,16 +572,22 @@ ul.list-unstyled li {
                 input.checked = previousChecked;
                 if (label) {
                     const isActive = input.checked;
-                    label.textContent = isActive ? '???????' : '??????????';
+                    label.textContent = isActive ? 'সক্রিয়' : 'নিষ্ক্রিয়';
                     label.classList.toggle('text-success', isActive);
                     label.classList.toggle('text-danger', !isActive);
+                }
+                if (pill) {
+                    pill.textContent = input.checked ? 'সক্রিয়' : 'নিষ্ক্রিয়';
+                    pill.className = 'badge rounded-pill ' + (input.checked
+                        ? 'bg-success-subtle text-success border border-success-subtle'
+                        : 'bg-danger-subtle text-danger border border-danger-subtle');
                 }
                 if (window.Swal && typeof Swal.fire === 'function') {
                     Swal.fire({
                         icon: 'error',
-                        title: '??????',
-                        text: (err && err.message) ? err.message : '????????? ????? ??? ???????',
-                        confirmButtonText: '??? ???'
+                        title: 'স্থিতি আপডেট ব্যর্থ হয়েছে',
+                        text: (err && err.message) ? err.message : 'স্থিতি আপডেট ব্যর্থ হয়েছে।',
+                        confirmButtonText: 'OK'
                     });
                 } else {
                     alert((err && err.message) ? err.message : 'Status update failed');
@@ -491,7 +600,7 @@ ul.list-unstyled li {
 
     // Delete union with SweetAlert confirmation
     document.querySelectorAll('.delete-union-btn').forEach(btn => {
-        btn.addEventListener('click', async function() {
+        btn.addEventListener('click', async function () {
             const unionId = this.dataset.id;
             const unionName = this.dataset.name;
             const result = await Swal.fire({
