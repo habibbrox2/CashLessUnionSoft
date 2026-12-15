@@ -302,9 +302,375 @@ $router->get('/api/mcp/certificates/download/{certificate_type}/{lang}/{sonod_nu
 });
 
 // ================================================================
+// 5B. LIST / SEARCH UNIONS
+// ================================================================
+$normalizeMcpUnionRow = static function (array $row): array {
+    return [
+        'union_id' => isset($row['union_id']) ? (int)$row['union_id'] : null,
+        'union_code' => $row['union_code'] ?? null,
+        'union_name_bn' => $row['union_name_bn'] ?? null,
+        'union_name_en' => $row['union_name_en'] ?? null,
+        'upazila_name_bn' => $row['upazila_name_bn'] ?? null,
+        'upazila_name_en' => $row['upazila_name_en'] ?? null,
+        'district_name_bn' => $row['district_name_bn'] ?? null,
+        'district_name_en' => $row['district_name_en'] ?? null,
+        'division_name_bn' => $row['division_name_bn'] ?? null,
+        'division_name_en' => $row['division_name_en'] ?? null,
+        'ward_count' => isset($row['ward_count']) ? (int)$row['ward_count'] : null,
+        'is_active' => isset($row['is_active']) ? (int)$row['is_active'] : null,
+    ];
+};
+
+$mcpListUnions = static function (array $args) use ($mysqli, $normalizeMcpUnionRow): array {
+    $model = new UnionModel($mysqli);
+    $search = trim((string)($args['search'] ?? ''));
+    $district = trim((string)($args['district'] ?? ''));
+    $upazila = trim((string)($args['upazila'] ?? ''));
+    $unionCode = trim((string)($args['union_code'] ?? ''));
+    $status = isset($args['status']) ? (string)$args['status'] : '';
+    $page = max(1, (int)($args['page'] ?? 1));
+    $limit = (int)($args['limit'] ?? 10);
+    if ($limit <= 0) $limit = 10;
+    $limit = min(50, $limit);
+
+    $filters = [];
+    if ($district !== '') $filters['district'] = $district;
+    if ($upazila !== '') $filters['upazila'] = $upazila;
+    if ($status === '0' || $status === '1') $filters['status'] = $status;
+
+    // union_code is not a first-class filter in UnionModel; fold into search when no search given.
+    $effectiveSearch = $search;
+    if ($effectiveSearch === '' && $unionCode !== '') {
+        $effectiveSearch = $unionCode;
+    }
+
+    $result = $model->fetchAllUnions($effectiveSearch, 'union_name_en', 'ASC', $page, $limit, $filters);
+    $rows = is_array($result['data'] ?? null) ? $result['data'] : [];
+
+    // If union_code was provided alongside other search/filters, enforce a loose match.
+    if ($unionCode !== '') {
+        $needle = strtolower($unionCode);
+        $rows = array_values(array_filter($rows, static function ($row) use ($needle) {
+            return str_contains(strtolower((string)($row['union_code'] ?? '')), $needle);
+        }));
+    }
+
+    return [
+        'count' => count($rows),
+        'total' => (int)($result['total'] ?? count($rows)),
+        'page' => $page,
+        'limit' => $limit,
+        'unions' => array_map($normalizeMcpUnionRow, $rows),
+    ];
+};
+
+$mcpResolveUnionFromAddress = static function (array $args) use ($mysqli, $normalizeMcpUnionRow): array {
+    $district = trim((string)($args['district'] ?? ''));
+    $upazila = trim((string)($args['upazila'] ?? ''));
+    $unionName = trim((string)($args['union_name'] ?? ''));
+    $unionCode = trim((string)($args['union_code'] ?? ''));
+    $postOffice = trim((string)($args['post_office'] ?? ''));
+    $village = trim((string)($args['village'] ?? ''));
+    $wardNo = trim((string)($args['ward_no'] ?? ''));
+    $limit = (int)($args['limit'] ?? 10);
+    if ($limit <= 0) $limit = 10;
+    $limit = min(20, $limit);
+
+    if ($district === '' && $upazila === '' && $unionName === '' && $unionCode === '' && $postOffice === '') {
+        throw new InvalidArgumentException('Provide at least one of: district, upazila, union_name, union_code, post_office.');
+    }
+
+    $matches = [];
+    $seen = [];
+
+    $addRows = static function (array $rows, string $matchBy) use (&$matches, &$seen, $limit, $normalizeMcpUnionRow) {
+        foreach ($rows as $row) {
+            $id = (int)($row['union_id'] ?? 0);
+            if ($id <= 0 || isset($seen[$id])) continue;
+            $seen[$id] = true;
+            $normalized = $normalizeMcpUnionRow($row);
+            $normalized['match_by'] = $matchBy;
+            $matches[] = $normalized;
+            if (count($matches) >= $limit) return;
+        }
+    };
+
+    // 1) Exact union_code
+    if ($unionCode !== '' && count($matches) < $limit) {
+        $stmt = $mysqli->prepare("SELECT * FROM unions WHERE union_code = ? LIMIT ?");
+        $lim = $limit;
+        $stmt->bind_param('si', $unionCode, $lim);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        $addRows($rows, 'union_code');
+    }
+
+    // 2) Post office -> union name (then resolve union)
+    if ($postOffice !== '' && count($matches) < $limit) {
+        $stmt = $mysqli->prepare("SELECT union_name, upazila_name, district_name, en_name, bn_name, post_code FROM post_offices WHERE LOWER(TRIM(en_name)) = LOWER(TRIM(?)) OR bn_name = ? OR LOWER(TRIM(union_name)) = LOWER(TRIM(?)) LIMIT 10");
+        $stmt->bind_param('sss', $postOffice, $postOffice, $postOffice);
+        $stmt->execute();
+        $poRows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        foreach ($poRows as $po) {
+            $poUnion = trim((string)($po['union_name'] ?? ''));
+            $poUpazila = trim((string)($po['upazila_name'] ?? ''));
+            $poDistrict = trim((string)($po['district_name'] ?? ''));
+            if ($poUnion === '') continue;
+            $sql = "SELECT * FROM unions WHERE (LOWER(TRIM(union_name_en)) = LOWER(TRIM(?)) OR union_name_bn = ?) ";
+            $params = [$poUnion, $poUnion];
+            $types = 'ss';
+            if ($poUpazila !== '') { $sql .= " AND (LOWER(TRIM(upazila_name_en)) = LOWER(TRIM(?)) OR upazila_name_bn = ?)"; $params[] = $poUpazila; $params[] = $poUpazila; $types .= 'ss'; }
+            if ($poDistrict !== '') { $sql .= " AND (LOWER(TRIM(district_name_en)) = LOWER(TRIM(?)) OR district_name_bn = ?)"; $params[] = $poDistrict; $params[] = $poDistrict; $types .= 'ss'; }
+            $sql .= " LIMIT 10";
+            $stmt2 = $mysqli->prepare($sql);
+            $stmt2->bind_param($types, ...$params);
+            $stmt2->execute();
+            $rows = $stmt2->get_result()->fetch_all(MYSQLI_ASSOC);
+            $stmt2->close();
+            $addRows($rows, 'post_office');
+            if (count($matches) >= $limit) break;
+        }
+    }
+
+    // 3) Union name + upazila/district
+    if ($unionName !== '' && count($matches) < $limit) {
+        $sql = "SELECT * FROM unions WHERE (LOWER(TRIM(union_name_en)) LIKE LOWER(?) OR union_name_bn LIKE ? OR LOWER(TRIM(union_code)) = LOWER(TRIM(?)))";
+        $like = '%' . $unionName . '%';
+        $params = [$like, $like, $unionName];
+        $types = 'sss';
+        if ($upazila !== '') { $sql .= " AND (LOWER(TRIM(upazila_name_en)) LIKE LOWER(?) OR upazila_name_bn LIKE ?)"; $params[] = '%' . $upazila . '%'; $params[] = '%' . $upazila . '%'; $types .= 'ss'; }
+        if ($district !== '') { $sql .= " AND (LOWER(TRIM(district_name_en)) LIKE LOWER(?) OR district_name_bn LIKE ?)"; $params[] = '%' . $district . '%'; $params[] = '%' . $district . '%'; $types .= 'ss'; }
+        $sql .= " ORDER BY union_name_en ASC LIMIT ?";
+        $params[] = $limit;
+        $types .= 'i';
+        $stmt = $mysqli->prepare($sql);
+        $stmt->bind_param($types, ...$params);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        $addRows($rows, 'union_name');
+    }
+
+    // 4) District + upazila only (list unions in area)
+    if (($district !== '' || $upazila !== '') && count($matches) < $limit) {
+        $sql = "SELECT * FROM unions WHERE 1=1";
+        $params = [];
+        $types = '';
+        if ($upazila !== '') { $sql .= " AND (LOWER(TRIM(upazila_name_en)) LIKE LOWER(?) OR upazila_name_bn LIKE ?)"; $params[] = '%' . $upazila . '%'; $params[] = '%' . $upazila . '%'; $types .= 'ss'; }
+        if ($district !== '') { $sql .= " AND (LOWER(TRIM(district_name_en)) LIKE LOWER(?) OR district_name_bn LIKE ?)"; $params[] = '%' . $district . '%'; $params[] = '%' . $district . '%'; $types .= 'ss'; }
+        $sql .= " ORDER BY union_name_en ASC LIMIT ?";
+        $params[] = $limit;
+        $types .= 'i';
+        $stmt = $mysqli->prepare($sql);
+        $stmt->bind_param($types, ...$params);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        $addRows($rows, 'district_upazila');
+    }
+
+    return [
+        'count' => count($matches),
+        'query' => [
+            'district' => $district,
+            'upazila' => $upazila,
+            'union_name' => $unionName,
+            'union_code' => $unionCode,
+            'post_office' => $postOffice,
+            'village' => $village,
+            'ward_no' => $wardNo,
+        ],
+        'matches' => $matches,
+        'note' => ($village !== '' || $wardNo !== '') ? 'village/ward_no were accepted as hints but union resolution is based on district/upazila/union/post_office records.' : null,
+    ];
+};
+
+$normalizeWarishMembersForSubmit = static function ($members): array {
+    if (!is_array($members)) {
+        throw new InvalidArgumentException('members must be an array.');
+    }
+    $post = [];
+    $serials = [];
+    $nameBns = [];
+    $nameEns = [];
+    $relations = [];
+    $birthDates = [];
+    $nids = [];
+    $marital = [];
+    $isDead = [];
+    $percentages = [];
+    $i = 0;
+    foreach ($members as $m) {
+        if (!is_array($m)) continue;
+        $nameBn = trim((string)($m['name_bn'] ?? ''));
+        $relation = trim((string)($m['relation'] ?? ''));
+        if ($nameBn === '' || $relation === '') continue;
+        $i++;
+        $serials[] = isset($m['serial_no']) ? (int)$m['serial_no'] : $i;
+        $nameBns[] = $nameBn;
+        $nameEns[] = trim((string)($m['name_en'] ?? ''));
+        $relations[] = $relation;
+        $birthDates[] = trim((string)($m['birth_date'] ?? ''));
+        $nids[] = trim((string)($m['nid'] ?? ''));
+        $marital[] = trim((string)($m['marital_status'] ?? $m['marrage_state'] ?? ''));
+        $alive = $m['is_alive'] ?? null;
+        if (is_bool($alive)) {
+            $isDead[] = $alive ? '0' : '1';
+        } else {
+            $rawDead = trim((string)($m['is_dead'] ?? ''));
+            $isDead[] = $rawDead;
+        }
+        $percentages[] = isset($m['percentage']) ? (string)$m['percentage'] : '';
+    }
+    if (empty($nameBns)) {
+        throw new InvalidArgumentException('At least one valid member with name_bn and relation is required.');
+    }
+    $post['serial_no'] = $serials;
+    $post['warish_name_bn'] = $nameBns;
+    $post['warish_name_en'] = $nameEns;
+    $post['relation'] = $relations;
+    $post['member_birth_date'] = $birthDates;
+    $post['relation_nid'] = $nids;
+    $post['marrage_state'] = $marital;
+    $post['is_dead'] = $isDead;
+    $post['percentage'] = $percentages;
+    return $post;
+};
+
+$router->get('/api/mcp/unions', function () use ($mcpListUnions) {
+    requireMcpAuth();
+    $result = $mcpListUnions($_GET ?? []);
+    respondSuccess('Unions retrieved.', $result);
+});
+
+$router->get('/api/mcp/unions/resolve', function () use ($mcpResolveUnionFromAddress) {
+    requireMcpAuth();
+    try {
+        $result = $mcpResolveUnionFromAddress($_GET ?? []);
+        respondSuccess('Union resolution completed.', $result);
+    } catch (InvalidArgumentException $e) {
+        respondError($e->getMessage(), 400);
+    }
+});
+
+$router->post('/api/mcp/applications/warish/apply', function () use ($mcpAppService, $parseMcpPayload, $normalizeWarishMembersForSubmit) {
+    requireMcpAuth();
+    $payload = $parseMcpPayload();
+    if (empty($payload)) {
+        respondError('Application payload is required.', 400);
+    }
+    $missing = [];
+    if (empty($payload['union_code'])) $missing[] = 'union_code';
+    if (empty($payload['name_bn']) && empty($payload['name_en'])) $missing[] = 'name_bn or name_en';
+    if (empty($payload['members']) || !is_array($payload['members'])) $missing[] = 'members[]';
+    if (!empty($missing)) {
+        respondError('Missing required fields: ' . implode(', ', $missing), 422, ['missing_fields' => $missing]);
+    }
+
+    try {
+        $memberPost = $normalizeWarishMembersForSubmit($payload['members']);
+    } catch (InvalidArgumentException $e) {
+        respondError($e->getMessage(), 422);
+    }
+
+    $post = $payload;
+    unset($post['members']);
+    // Merge member arrays into top-level post keys expected by ApplicationService::insertApplicationMembers()
+    foreach ($memberPost as $k => $v) {
+        $post[$k] = $v;
+    }
+
+    $result = $mcpAppService->submitApplication($post, [], 'warish');
+    if (($result['status'] ?? '') !== 'success') {
+        respondError($result['message'] ?? 'Warish application submission failed.', 422, $result);
+    }
+    respondSuccess($result['message'] ?? 'Warish application submitted successfully.', $result, 201);
+});
+
+$router->get('/api/mcp/applications/details', function () use ($mcpAppService) {
+    requireMcpAuth();
+    $applicationId = sanitize_input($_GET['application_id'] ?? '');
+    $sonodNumber = sanitize_input($_GET['sonod_number'] ?? '');
+    $certificateType = sanitize_input($_GET['certificate_type'] ?? '');
+    $unionId = isset($_GET['union_id']) && $_GET['union_id'] !== '' ? (int)$_GET['union_id'] : null;
+
+    if ($applicationId === '' && $sonodNumber === '') {
+        respondError('Provide application_id or sonod_number.', 400);
+    }
+
+    $application = null;
+    if ($applicationId !== '') {
+        $application = $mcpAppService->getApplicationById($applicationId, $unionId);
+    } else {
+        $application = $mcpAppService->getApplicationBySonodNumber($sonodNumber, $certificateType !== '' ? $certificateType : null);
+    }
+
+    if (!$application) {
+        respondError('Application not found.', 404);
+    }
+
+    $application = $mcpAppService->prepareApplicationData($application);
+    respondSuccess('Application details retrieved.', ['application' => $application]);
+});
+
+$router->get('/api/mcp/applications/search', function () use ($mcpAppManager) {
+    requireMcpAuth();
+    $identifier = trim((string)($_GET['identifier'] ?? ''));
+    $certificateType = sanitize_input($_GET['certificate_type'] ?? '');
+    $unionId = isset($_GET['union_id']) && $_GET['union_id'] !== '' ? (int)$_GET['union_id'] : null;
+    $status = sanitize_input($_GET['status'] ?? '');
+    $page = max(1, (int)($_GET['page'] ?? 1));
+    $limit = (int)($_GET['limit'] ?? 10);
+    if ($limit <= 0) $limit = 10;
+    $limit = min(50, $limit);
+
+    if ($identifier === '') {
+        respondError('identifier is required.', 400);
+    }
+
+    // Use existing list/search capability; fetchAllApplications handles name/id/phone-like fields and pagination.
+    $list = $mcpAppManager->fetchAllApplications(
+        $unionId,
+        $page,
+        $identifier,
+        $limit,
+        'apply_date',
+        'DESC',
+        $certificateType !== '' ? $certificateType : null,
+        $status !== '' ? $status : null
+    );
+
+    $apps = is_array($list['data'] ?? null) ? $list['data'] : (is_array($list['applications'] ?? null) ? $list['applications'] : []);
+    $normalized = array_map(static function ($a) {
+        return [
+            'application_id' => $a['application_id'] ?? null,
+            'applicant_id' => $a['applicant_id'] ?? null,
+            'sonod_number' => $a['sonod_number'] ?? null,
+            'certificate_type' => $a['certificate_type'] ?? null,
+            'certificate_type_bn' => $a['certificate_type_bn'] ?? null,
+            'status' => $a['status'] ?? null,
+            'applicant_name' => $a['applicant_name'] ?? ($a['name_bn'] ?? ($a['name_en'] ?? null)),
+            'applicant_phone' => $a['applicant_phone'] ?? ($a['phone'] ?? null),
+            'union_id' => $a['union_id'] ?? null,
+            'apply_date' => $a['apply_date'] ?? ($a['created_at'] ?? null),
+        ];
+    }, $apps);
+
+    respondSuccess('Applications retrieved.', [
+        'count' => count($normalized),
+        'total' => (int)($list['total_records'] ?? $list['total'] ?? count($normalized)),
+        'page' => $page,
+        'limit' => $limit,
+        'applications' => $normalized,
+    ]);
+});
+
+// ================================================================
 // 7. PURE PHP STATELESS MCP ENDPOINT (/mcp) FOR SHARED HOSTING
 // ================================================================
-$mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService, $mcpAppManager, $resolveMcpBaseUrl): array {
+$mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService, $mcpAppManager, $resolveMcpBaseUrl, $mcpListUnions, $mcpResolveUnionFromAddress, $normalizeWarishMembersForSubmit): array {
     switch ($toolName) {
         case 'list_unions_with_addresses':
             $unions = $mcpAppService->getUnionDirectory();
@@ -430,6 +796,96 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
                     $lang,
                     $ttl
                 ),
+            ];
+
+        case 'list_unions':
+            return $mcpListUnions($args);
+
+        case 'resolve_union_from_address':
+            return $mcpResolveUnionFromAddress($args);
+
+        case 'submit_warish_application':
+            $payload = $args;
+            $members = $payload['members'] ?? null;
+            if (empty($payload['union_code']) || (empty($payload['name_bn']) && empty($payload['name_en']))) {
+                throw new \InvalidArgumentException('union_code and name_bn (or name_en) are required.');
+            }
+            if (empty($members) || !is_array($members)) {
+                throw new \InvalidArgumentException('members[] is required for warish application.');
+            }
+            $memberPost = $normalizeWarishMembersForSubmit($members);
+            unset($payload['members']);
+            foreach ($memberPost as $k => $v) {
+                $payload[$k] = $v;
+            }
+            $result = $mcpAppService->submitApplication($payload, [], 'warish');
+            if (($result['status'] ?? '') !== 'success') {
+                throw new \RuntimeException($result['message'] ?? 'Warish application submission failed.');
+            }
+            return $result;
+
+        case 'get_application_details':
+            $applicationId = sanitize_input((string)($args['application_id'] ?? ''));
+            $sonodNumber = sanitize_input((string)($args['sonod_number'] ?? ''));
+            $certificateType = sanitize_input((string)($args['certificate_type'] ?? ''));
+            $unionId = isset($args['union_id']) && $args['union_id'] !== '' ? (int)$args['union_id'] : null;
+            if ($applicationId === '' && $sonodNumber === '') {
+                throw new \InvalidArgumentException('Provide application_id or sonod_number.');
+            }
+            $application = null;
+            if ($applicationId !== '') {
+                $application = $mcpAppService->getApplicationById($applicationId, $unionId);
+            } else {
+                $application = $mcpAppService->getApplicationBySonodNumber($sonodNumber, $certificateType !== '' ? $certificateType : null);
+            }
+            if (!$application) {
+                throw new \RuntimeException('Application not found.');
+            }
+            return ['application' => $mcpAppService->prepareApplicationData($application)];
+
+        case 'list_applications_by_identifier':
+            $identifier = trim((string)($args['identifier'] ?? ''));
+            $certificateType = sanitize_input((string)($args['certificate_type'] ?? ''));
+            $unionId = isset($args['union_id']) && $args['union_id'] !== '' ? (int)$args['union_id'] : null;
+            $status = sanitize_input((string)($args['status'] ?? ''));
+            $page = max(1, (int)($args['page'] ?? 1));
+            $limit = (int)($args['limit'] ?? 10);
+            if ($limit <= 0) $limit = 10;
+            $limit = min(50, $limit);
+            if ($identifier === '') {
+                throw new \InvalidArgumentException('identifier is required.');
+            }
+            $list = $mcpAppManager->fetchAllApplications(
+                $unionId,
+                $page,
+                $identifier,
+                $limit,
+                'apply_date',
+                'DESC',
+                $certificateType !== '' ? $certificateType : null,
+                $status !== '' ? $status : null
+            );
+            $apps = is_array($list['data'] ?? null) ? $list['data'] : (is_array($list['applications'] ?? null) ? $list['applications'] : []);
+            $normalized = array_map(static function ($a) {
+                return [
+                    'application_id' => $a['application_id'] ?? null,
+                    'applicant_id' => $a['applicant_id'] ?? null,
+                    'sonod_number' => $a['sonod_number'] ?? null,
+                    'certificate_type' => $a['certificate_type'] ?? null,
+                    'certificate_type_bn' => $a['certificate_type_bn'] ?? null,
+                    'status' => $a['status'] ?? null,
+                    'applicant_name' => $a['applicant_name'] ?? ($a['name_bn'] ?? ($a['name_en'] ?? null)),
+                    'applicant_phone' => $a['applicant_phone'] ?? ($a['phone'] ?? null),
+                    'union_id' => $a['union_id'] ?? null,
+                    'apply_date' => $a['apply_date'] ?? ($a['created_at'] ?? null),
+                ];
+            }, $apps);
+            return [
+                'count' => count($normalized),
+                'total' => (int)($list['total_records'] ?? $list['total'] ?? count($normalized)),
+                'page' => $page,
+                'limit' => $limit,
+                'applications' => $normalized,
             ];
 
         default:

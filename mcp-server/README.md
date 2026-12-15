@@ -29,10 +29,15 @@ Model Context Protocol (MCP) server for **CashLessUnionSoft** supporting both **
 
 ## 2. Available MCP Tools
 
-* `get_certificate_types` — Lists available certificate types.
-* `submit_certificate_application` — Submits a new certificate application via `/api/mcp/applications/{certificate_type}/apply`.
-* `check_application_status` — Checks application status by `application_id`, `sonod_number`, or `identifier`.
-* `get_certificate_download_link` — Returns a time-limited, HMAC-signed PDF download link for approved certificates.
+* get_certificate_types - Lists available certificate types.
+* submit_certificate_application - Submits a new certificate application via /api/mcp/applications/{certificate_type}/apply.
+* check_application_status - Checks application status by pplication_id, sonod_number, or identifier.
+* get_certificate_download_link - Returns a time-limited, HMAC-signed PDF download link for approved certificates.
+* list_unions - Lists/searches Union Parishads (returns union_id/union_code).
+* esolve_union_from_address - Resolves likely union(s) from district/upazila/union/post-office address hints.
+* submit_warish_application - Submits a Warish (succession) certificate application with members[].
+* get_application_details - Returns full application details (including warish members when applicable).
+* list_applications_by_identifier - Searches applications by phone/NID/name/application ID with pagination.
 
 ## 3. Connecting to ChatGPT & Gemini
 
