@@ -15,6 +15,42 @@ class UnionModel {
         return $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
     }
 
+    /** Fetch public union directory details for MCP clients. */
+    public function getUnionDirectory(): array {
+        $sql = "SELECT union_id, union_code, union_name_en, union_name_bn,
+                       division_name_en, division_name_bn,
+                       district_name_en, district_name_bn,
+                       upazila_name_en, upazila_name_bn,
+                       address_en, address_bn, postcode, ward_count,
+                       phone, email, website, latitude, longitude
+                FROM unions
+                ORDER BY union_name_en ASC";
+        $result = $this->mysqli->query($sql);
+        return $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
+    }
+
+    /** Fetch geographic areas (divisions/districts/upazilas) with union counts and coordinates. */
+    public function getGeoAreas(): array {
+        $sql = "SELECT";
+                    CASE WHEN division_name_en IS NOT NULL THEN 'division'
+                         WHEN district_name_en IS NOT NULL THEN 'district'
+                         WHEN upazila_name_en IS NOT NULL THEN 'upazila'
+                    END AS level,
+                    division_name_en, division_name_bn,
+                    district_name_en, district_name_bn,
+                    upazila_name_en, upazila_name_bn,
+                    COUNT(union_id) AS union_count,
+                    GROUP_CONCAT(union_code) AS union_codes,
+                    MIN(latitude) AS latitude,
+                    MIN(longitude) AS longitude
+                FROM unions
+                WHERE division_name_en IS NOT NULL OR district_name_en IS NOT NULL OR upazila_name_en IS NOT NULL
+                GROUP BY level, division_name_en, district_name_en, upazila_name_en
+                ORDER BY level, division_name_en, district_name_en, upazila_name_en";
+        $result = $this->mysqli->query($sql);
+        return $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
+    }
+
     // Fetch unions with search, filters, sort, pagination
     public function fetchAllUnions($search = '', $sortBy = 'union_name_en', $sortDir = 'ASC', $page = 1, $limit = 10, array $filters = []) {
         $validSortColumns = [

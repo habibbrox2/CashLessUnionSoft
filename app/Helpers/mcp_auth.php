@@ -191,22 +191,44 @@ if (!function_exists('verifyMcpToken')) {
 if (!function_exists('requireMcpAuth')) {
     /**
      * Enforce Bearer token authentication for /mcp and /api/mcp/* routes.
+     * Falls back to session-based MCP access token if MCP_API_TOKEN env is not set.
+     * Optionally requires superadmin role (role_id <= 1).
      */
-    function requireMcpAuth(?string $resourceMetadataUrl = null): void
+    function requireMcpAuth(?string $resourceMetadataUrl = null, bool $requireSuperadmin = false): void
     {
         $expected = getMcpEnvValue('MCP_API_TOKEN');
-        if ($expected === '') {
-            respondError('MCP API token is not configured on the server.', 503);
+        if ($expected !== '') {
+            // Use env token if configured
+            if (!verifyMcpToken(null, $expected)) {
+                if ($resourceMetadataUrl !== null && $resourceMetadataUrl !== '') {
+                    header('WWW-Authenticate: Bearer resource_metadata="' . $resourceMetadataUrl . '"');
+                } else {
+                    header('WWW-Authenticate: Bearer');
+                }
+                respondError('Unauthorized: Invalid or missing MCP API token.', 401);
+            }
+            // Env token provided — superadmin check not enforced for env token branch
+            // (env token used when explicitly configured; superadmin check uses session token branch)
+            return;
         }
 
-        if (!verifyMcpToken(null, $expected)) {
-            if ($resourceMetadataUrl !== null && $resourceMetadataUrl !== '') {
-                header('WWW-Authenticate: Bearer resource_metadata="' . $resourceMetadataUrl . '"');
-            } else {
-                header('WWW-Authenticate: Bearer');
+        // No env token — try session-based token
+        $sessionToken = $_SESSION['mcp_access_token'] ?? '';
+        if ($sessionToken !== '' && verifyMcpToken($sessionToken, null, getMcpSigningSecret())) {
+            // Session token valid — check superadmin requirement if needed
+            if ($requireSuperadmin) {
+                // Superadmin if role_id <= 1, set during login in AuthManager
+                $isSuperadmin = isset($_SESSION['role_id']) && $_SESSION['role_id'] <= 1;
+                if ($isSuperadmin) {
+                    return; // Superadmin authenticated
+                }
+                respondError('Superadmin privilege required.', 403);
+                exit;
             }
-            respondError('Unauthorized: Invalid or missing MCP API token.', 401);
+            return; // session token is valid, superadmin check optional
         }
+
+        respondError('Unauthorized: Invalid or missing MCP API token.', 401);
     }
 }
 

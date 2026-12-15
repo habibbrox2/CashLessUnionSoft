@@ -133,6 +133,36 @@ class ApplicationService
         return $this->unionModel->getAllUnions();
     }
 
+    public function getUnionDirectory(): array
+    {
+        if ($this->unionModel === null) {
+            $this->unionModel = new UnionModel($this->mysqli);
+        }
+        return $this->unionModel->getUnionDirectory();
+    }
+
+    /**
+     * Get geographic areas (divisions/districts/upazilas) with union counts and coordinates.
+     */
+    public function getGeoAreas(): array
+    {
+        if ($this->unionModel === null) {
+            $this->unionModel = new UnionModel($this->mysqli);
+        }
+        return $this->unionModel->getGeoAreas();
+    }
+
+    /**
+     * Fetch all address records
+     */
+    public function getAllAddresses(): array
+    {
+        if ($this->addressModel === null) {
+            $this->addressModel = new \App\Models\AddressModel($this->mysqli);
+        }
+        return $this->addressModel->getAllAddresses();
+    }
+
     /**
      * Get union info (code + data)
      */

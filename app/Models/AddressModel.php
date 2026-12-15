@@ -32,4 +32,14 @@ class AddressModel
         $stmt->close();
         return $address ?: null;
     }
+
+    /**
+     * Fetch all address records
+     */
+   public function getAllAddresses(): array
+   {
+        $sql = "SELECT id, type, village_en, village_bn, rbs_en, rbs_bn, holding_no, ward_no, district_en, district_bn, upazila_en, upazila_bn, union_en, union_bn, postoffice_en, postoffice_bn FROM address ORDER BY village_en ASC";
+        $result = $this->mysqli->query($sql);
+        return $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
+    }
 }

@@ -77,6 +77,7 @@ $router->get('/api/mcp/health', function () {
     ]);
 });
 
+
 // ================================================================
 // 2. LIST CERTIFICATE TYPES
 // ================================================================
@@ -296,6 +297,18 @@ $router->get('/api/mcp/certificates/download/{certificate_type}/{lang}/{sonod_nu
 // ================================================================
 $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService, $mcpAppManager, $resolveMcpBaseUrl): array {
     switch ($toolName) {
+        case 'list_unions_with_addresses':
+            $unions = $mcpAppService->getUnionDirectory();
+            return ['count' => count($unions), 'unions' => $unions];
+
+        case 'get_geo_addresses':
+            $areas = $mcpAppService->getGeoAreas();
+            return ['count' => count($areas), 'areas' => $areas];
+
+        case 'list_addresses':
+            $addresses = $mcpAppService->getAllAddresses();
+            return ['count' => count($addresses), 'addresses' => $addresses];
+
         case 'get_certificate_types':
             $unionId = isset($args['union_id']) && $args['union_id'] !== '' ? (int)$args['union_id'] : null;
             $types = $mcpAppManager->CertificateTypeLists($unionId);
@@ -436,6 +449,28 @@ $router->get('/mcp', function () use ($resolveMcpBaseUrl) {
     header('Allow: POST');
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(mcpJsonRpcError(null, -32000, 'Method Not Allowed: Use POST /mcp for stateless JSON-RPC requests.'), JSON_UNESCAPED_UNICODE);
+});
+
+$router->get('/mcp/token', function () use ($resolveMcpBaseUrl) {
+    // Return the user's MCP access token if logged in
+    header('Content-Type: application/json; charset=utf-8');
+    if (isset($_SESSION['mcp_access_token'])) {
+        $token = $_SESSION['mcp_access_token'];
+        // Check expiry via signed payload verification
+        $now = time();
+        $claims = verifySignedMcpPayload($token, 'access', getMcpSigningSecret(), $now);
+        if ($claims !== null) {
+            echo json_encode([
+                'access_token' => $token,
+                'token_type' => 'Bearer',
+                'expires_in' => (int)(($claims['exp'] ?? $now) - $now),
+                'scope' => $_SESSION['mcp_scopes'] ?? 'mcp:tools',
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            return;
+        }
+    }
+    http_response_code(401);
+    echo json_encode(['error' => 'No valid MCP access token found. Login first.'], JSON_UNESCAPED_UNICODE);
 });
 
 // ================================================================
@@ -631,3 +666,20 @@ $router->post('/oauth/token', function () use ($parseMcpPayload, $mcpOAuthServic
     }
 });
 
+$router->get('/mcp/token-callback', function () use ($resolveMcpBaseUrl) {
+    // OAuth callback endpoint for MCP token exchange
+    header('Content-Type: application/json; charset=utf-8');
+    if (isset($_GET['code'])) {
+        // Exchange authorization code for tokens
+        // In a full deployment, the client would register and exchange here
+        // For now, respond with instructions
+        echo json_encode([
+            'status' => 'callback endpoint',
+            'message' 'Exchange authorization code for MCP tokens at /oauth/token',
+            'example' => 'POST /oauth/token with code, client_id, redirect_uri, code_verifier'
+        ], JSON_UNESCAPED_UNICODE);
+    } else {
+        http_response_code(400);
+        echo json_encode(['error' => 'no code parameter']);
+    }
+});

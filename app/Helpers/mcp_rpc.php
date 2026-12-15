@@ -14,6 +14,33 @@ if (!function_exists('getMcpToolDefinitions')) {
     {
         return [
             [
+                'name' => 'list_unions_with_addresses',
+                'description' => 'List unions with their names, administrative areas, addresses, postcode, ward count, contact details, and coordinates.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => (object)[],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
+                'name' => 'get_geo_addresses',
+                'description' => 'List geographic areas (divisions, districts, upazilas) with union counts and representative coordinates for MCP clients.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => (object)[],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
+                'name' => 'list_addresses',
+                'description' => 'List all address records with village, post office, upazila, union, and district details.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => (object)[],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
                 'name' => 'get_certificate_types',
                 'description' => 'List all available Union Parishad certificate types (e.g., nagorik, trade, warish, character) and their Bangla/English names.',
                 'inputSchema' => [
