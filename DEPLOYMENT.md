@@ -22,8 +22,14 @@ Go to your GitHub repo → **Settings** → **Secrets and variables** → **Acti
 | `FTP_USERNAME` | FTP/SFTP username | `youruser@yourdomain.com` |
 | `FTP_PASSWORD` | FTP/SFTP password | `your_strong_password` |
 | `FTP_PORT` | Port (22 for SFTP, 21 for FTP) | `22` |
-| `FTP_PROTOCOL` | `sftp` (recommended) or `ftp` | `sftp` |
+| `FTP_PROTOCOL` | `ftps` (recommended), `ftp`, or `ftps-legacy` | `ftps` |
 | `FTP_REMOTE_DIR` | Remote path on server | `/public_html/` or `/home/youruser/public_html/` |
+
+> **Note:** the deploy step uses `SamKirkland/FTP-Deploy-Action`, which supports
+> only `ftp`, `ftps`, and `ftps-legacy` — **not** `sftp`. If your host only
+> exposes SFTP (SSH, port 22), this action will time out with
+> "Timeout (control socket)". Either enable FTPS on the host or switch the
+> deploy step to an SFTP-based transfer.
 
 ### Optional (for post-deploy commands via SSH)
 
