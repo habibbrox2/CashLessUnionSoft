@@ -55,6 +55,11 @@ final class McpRpcHelperTest extends TestCase
             'submit_certificate_application',
             'check_application_status',
             'get_certificate_download_link',
+            'list_unions',
+            'resolve_union_from_address',
+            'submit_warish_application',
+            'get_application_details',
+            'list_applications_by_identifier',
         ], $toolNames);
 
         $callOk = handleMcpJsonRpcRequest([

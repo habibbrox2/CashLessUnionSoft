@@ -540,13 +540,13 @@ $normalizeWarishMembersForSubmit = static function ($members): array {
 };
 
 $router->get('/api/mcp/unions', function () use ($mcpListUnions) {
-    requireMcpAuth();
+    requireMcpAuth(null, true);
     $result = $mcpListUnions($_GET ?? []);
     respondSuccess('Unions retrieved.', $result);
 });
 
 $router->get('/api/mcp/unions/resolve', function () use ($mcpResolveUnionFromAddress) {
-    requireMcpAuth();
+    requireMcpAuth(null, true);
     try {
         $result = $mcpResolveUnionFromAddress($_GET ?? []);
         respondSuccess('Union resolution completed.', $result);
@@ -556,7 +556,7 @@ $router->get('/api/mcp/unions/resolve', function () use ($mcpResolveUnionFromAdd
 });
 
 $router->post('/api/mcp/applications/warish/apply', function () use ($mcpAppService, $parseMcpPayload, $normalizeWarishMembersForSubmit) {
-    requireMcpAuth();
+    requireMcpAuth(null, true);
     $payload = $parseMcpPayload();
     if (empty($payload)) {
         respondError('Application payload is required.', 400);
@@ -590,7 +590,7 @@ $router->post('/api/mcp/applications/warish/apply', function () use ($mcpAppServ
 });
 
 $router->get('/api/mcp/applications/details', function () use ($mcpAppService) {
-    requireMcpAuth();
+    requireMcpAuth(null, true);
     $applicationId = sanitize_input($_GET['application_id'] ?? '');
     $sonodNumber = sanitize_input($_GET['sonod_number'] ?? '');
     $certificateType = sanitize_input($_GET['certificate_type'] ?? '');
@@ -616,7 +616,7 @@ $router->get('/api/mcp/applications/details', function () use ($mcpAppService) {
 });
 
 $router->get('/api/mcp/applications/search', function () use ($mcpAppManager) {
-    requireMcpAuth();
+    requireMcpAuth(null, true);
     $identifier = trim((string)($_GET['identifier'] ?? ''));
     $certificateType = sanitize_input($_GET['certificate_type'] ?? '');
     $unionId = isset($_GET['union_id']) && $_GET['union_id'] !== '' ? (int)$_GET['union_id'] : null;
