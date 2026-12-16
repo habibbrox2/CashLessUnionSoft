@@ -159,5 +159,159 @@ export function createUnionMcpServer(apiClient: UnionApiClient): McpServer {
     }
   );
 
+  // 5. List/Search Unions
+  server.tool(
+    'list_unions',
+    'List or search Union Parishads. Use this to find union_id/union_code before submitting an application. Supports search by name/code and filters by district/upazila/status.',
+    {
+      search: z.string().optional().describe('Search term (union name, union code, upazila, district, etc.).'),
+      district: z.string().optional().describe('Filter by district name (English).'),
+      upazila: z.string().optional().describe('Filter by upazila name (English).'),
+      union_code: z.string().optional().describe('Exact/partial union code to match.'),
+      status: z.enum(['0', '1']).optional().describe('Filter by active status: 1=active, 0=inactive.'),
+      page: z.number().int().positive().optional().describe('Page number (default 1).'),
+      limit: z.number().int().positive().max(50).optional().describe('Results per page (default 10, max 50).'),
+    },
+    async ({ search, district, upazila, union_code, status, page, limit }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/unions', {
+          query: { search, district, upazila, union_code, status, page, limit },
+        });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
+  // 6. Resolve Union From Address
+  server.tool(
+    'resolve_union_from_address',
+    'Resolve the most likely Union Parishad (union_code/union_id) from address parts such as district, upazila, union name, post office, or village/ward. Use before submitting an application when union_code is unknown.',
+    {
+      district: z.string().optional().describe('District name (Bangla or English).'),
+      upazila: z.string().optional().describe('Upazila name (Bangla or English).'),
+      union_name: z.string().optional().describe('Union name (Bangla or English).'),
+      union_code: z.string().optional().describe('Union code if known.'),
+      post_office: z.string().optional().describe('Post office name (Bangla or English).'),
+      village: z.string().optional().describe('Village/area name (optional hint).'),
+      ward_no: z.string().optional().describe('Ward number (optional hint).'),
+      limit: z.number().int().positive().max(20).optional().describe('Max matches to return (default 10).'),
+    },
+    async ({ district, upazila, union_name, union_code, post_office, village, ward_no, limit }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/unions/resolve', {
+          query: { district, upazila, union_name, union_code, post_office, village, ward_no, limit },
+        });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
+  // 7. Submit Warish (Succession) Certificate Application
+  server.tool(
+    'submit_warish_application',
+    'Submit a Warish (succession/inheritance) certificate application with heir/member list. IMPORTANT: Before calling this tool, summarize applicant details and all members, then ask the user to confirm.',
+    {
+      union_code: z.string().min(1).describe('Union code where the application is being submitted.'),
+      name_bn: z.string().optional().describe('Deceased/applicant full name in Bangla.'),
+      name_en: z.string().optional().describe('Deceased/applicant full name in English.'),
+      father_name_bn: z.string().optional().describe('Father name in Bangla.'),
+      father_name_en: z.string().optional().describe('Father name in English.'),
+      mother_name_bn: z.string().optional().describe('Mother name in Bangla.'),
+      mother_name_en: z.string().optional().describe('Mother name in English.'),
+      nid: z.string().optional().describe('National ID number (10, 13, or 17 digits).'),
+      birth_id: z.string().optional().describe('Birth Registration number (17 digits).'),
+      birth_date: z.string().optional().describe('Date of birth (YYYY-MM-DD).'),
+      gender: z.string().optional().describe('Gender (male, female, other).'),
+      applicant_phone: z.string().optional().describe('Applicant mobile number.'),
+      religion: z.string().optional().describe('Religion.'),
+      marital_status: z.string().optional().describe('Marital status.'),
+      present_ward_no: z.string().optional().describe('Present address ward number.'),
+      present_village_bn: z.string().optional().describe('Present village/area in Bangla.'),
+      present_village_en: z.string().optional().describe('Present village/area in English.'),
+      present_postoffice_bn: z.string().optional().describe('Present post office in Bangla.'),
+      present_upazila_bn: z.string().optional().describe('Present upazila in Bangla.'),
+      present_district_bn: z.string().optional().describe('Present district in Bangla.'),
+      permanent_ward_no: z.string().optional().describe('Permanent address ward number.'),
+      permanent_village_bn: z.string().optional().describe('Permanent village/area in Bangla.'),
+      permanent_village_en: z.string().optional().describe('Permanent village/area in English.'),
+      permanent_postoffice_bn: z.string().optional().describe('Permanent post office in Bangla.'),
+      permanent_upazila_bn: z.string().optional().describe('Permanent upazila in Bangla.'),
+      permanent_district_bn: z.string().optional().describe('Permanent district in Bangla.'),
+      members: z.array(z.object({
+        serial_no: z.number().int().positive().optional().describe('Serial number.'),
+        name_bn: z.string().min(1).describe('Heir name in Bangla.'),
+        name_en: z.string().optional().describe('Heir name in English.'),
+        relation: z.string().min(1).describe('Relation to deceased (e.g., son, daughter, wife, husband).'),
+        birth_date: z.string().optional().describe('Birth date (YYYY-MM-DD) or age text.'),
+        nid: z.string().optional().describe('Heir NID/birth registration number.'),
+        marital_status: z.string().optional().describe('Marital status.'),
+        is_alive: z.boolean().optional().describe('Whether heir is alive (true=alive, false=dead).'),
+        percentage: z.number().optional().describe('Inheritance percentage/share if applicable.'),
+      })).min(1).describe('List of heirs/warish members.'),
+      extra_data: z.record(z.unknown()).optional().describe('Any extra certificate-specific fields.'),
+    },
+    async ({ members, ...payload }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/applications/warish/apply', {
+          method: 'POST',
+          body: { ...payload, members },
+        });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
+  // 8. Get Full Application Details
+  server.tool(
+    'get_application_details',
+    'Get full details of a certificate application by application_id or sonod_number (includes applicant, addresses, certificate info, and warish members when applicable).',
+    {
+      application_id: z.string().optional().describe('Application tracking ID.'),
+      sonod_number: z.string().optional().describe('Issued certificate (Sonod) number.'),
+      certificate_type: z.string().optional().describe('Optional certificate type slug.'),
+      union_id: z.number().int().positive().optional().describe('Optional Union ID.'),
+    },
+    async ({ application_id, sonod_number, certificate_type, union_id }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/applications/details', {
+          query: { application_id, sonod_number, certificate_type, union_id },
+        });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
+  // 9. List Applications By Identifier
+  server.tool(
+    'list_applications_by_identifier',
+    'Search/list certificate applications by phone/NID/name/application ID with pagination. Useful when a citizen does not know the exact tracking number.',
+    {
+      identifier: z.string().min(1).describe('Search term: phone number, NID, birth ID, passport, application ID, sonod number, or applicant name.'),
+      certificate_type: z.string().optional().describe('Optional certificate type slug filter.'),
+      union_id: z.number().int().positive().optional().describe('Optional Union ID filter.'),
+      status: z.string().optional().describe('Optional status filter (e.g., Pending, Approved, Rejected, On Hold, Active).'),
+      page: z.number().int().positive().optional().describe('Page number (default 1).'),
+      limit: z.number().int().positive().max(50).optional().describe('Results per page (default 10, max 50).'),
+    },
+    async ({ identifier, certificate_type, union_id, status, page, limit }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/applications/search', {
+          query: { identifier, certificate_type, union_id, status, page, limit },
+        });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
   return server;
 }
