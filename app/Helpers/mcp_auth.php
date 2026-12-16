@@ -200,6 +200,64 @@ if (!function_exists('isMcpSessionSuperadmin')) {
     }
 }
 
+if (!function_exists('mcp_rate_limit_check')) {
+    /**
+     * Simple file-based per-IP rate limiter for MCP routes.
+     * Fails open (allows the request) when the storage directory is not
+     * writable, so shared-hosting permissions never take the API down.
+     *
+     * @return array{allowed: bool, retry_after: int}
+     */
+    function mcp_rate_limit_check(int $maxRequests = 120, int $windowSeconds = 60, ?string $storageDir = null): array
+    {
+        $storageDir = $storageDir ?? (dirname(__DIR__, 2) . '/storage/mcp-rate');
+        $ip = (string)($_SERVER['REMOTE_ADDR'] ?? 'cli');
+        $key = hash('sha256', 'mcp-rate|' . $ip);
+        $dir = $storageDir . '/' . substr($key, 0, 2);
+        $file = $dir . '/' . $key . '.cnt';
+
+        if (!@is_dir($dir) && !@mkdir($dir, 0775, true) && !@is_dir($dir)) {
+            return ['allowed' => true, 'retry_after' => 0]; // fail open
+        }
+
+        $now = time();
+        $fh = @fopen($file, 'c+');
+        if ($fh === false) {
+            return ['allowed' => true, 'retry_after' => 0];
+        }
+        flock($fh, LOCK_EX);
+        $raw = stream_get_contents($fh);
+        $state = (is_string($raw) && $raw !== '') ? json_decode($raw, true) : null;
+        if (!is_array($state) || !isset($state['count'], $state['window_start'])) {
+            $state = ['count' => 0, 'window_start' => $now];
+        }
+        if ($now - (int)$state['window_start'] >= $windowSeconds) {
+            $state = ['count' => 0, 'window_start' => $now];
+        }
+        $state['count']++;
+        $allowed = $state['count'] <= $maxRequests;
+        $retryAfter = $allowed ? 0 : max(1, (int)$state['window_start'] + $windowSeconds - $now);
+        ftruncate($fh, 0);
+        rewind($fh);
+        fwrite($fh, json_encode($state));
+        fflush($fh);
+        flock($fh, LOCK_UN);
+        fclose($fh);
+
+        // Opportunistic cleanup of long-expired buckets (~2% of calls).
+        if (random_int(1, 50) === 1) {
+            foreach (glob($dir . '/*.cnt') ?: [] as $old) {
+                $mtime = @filemtime($old);
+                if ($mtime !== false && $now - $mtime > $windowSeconds * 10) {
+                    @unlink($old);
+                }
+            }
+        }
+
+        return ['allowed' => $allowed, 'retry_after' => $retryAfter];
+    }
+}
+
 if (!function_exists('requireMcpAuth')) {
     /**
      * Enforce Bearer token authentication for /mcp and /api/mcp/* routes.
@@ -211,6 +269,12 @@ if (!function_exists('requireMcpAuth')) {
      */
     function requireMcpAuth(?string $resourceMetadataUrl = null, bool $requireSuperadmin = false): void
     {
+        $rate = mcp_rate_limit_check();
+        if (!$rate['allowed']) {
+            header('Retry-After: ' . $rate['retry_after']);
+            respondError('Too many MCP requests. Please retry shortly.', 429);
+        }
+
         $expected = getMcpEnvValue('MCP_API_TOKEN');
         if ($expected !== '') {
             // Trusted deployment-level exception: the operator-provisioned env token

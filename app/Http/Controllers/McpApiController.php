@@ -670,7 +670,7 @@ $router->get('/api/mcp/applications/search', function () use ($mcpAppManager) {
 // ================================================================
 // 7. PURE PHP STATELESS MCP ENDPOINT (/mcp) FOR SHARED HOSTING
 // ================================================================
-$mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService, $mcpAppManager, $resolveMcpBaseUrl, $mcpListUnions, $mcpResolveUnionFromAddress, $normalizeWarishMembersForSubmit): array {
+$mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService, $mcpAppManager, $resolveMcpBaseUrl, $mcpListUnions, $mcpResolveUnionFromAddress, $normalizeWarishMembersForSubmit, $mysqli, $normalizeMcpUnionRow): array {
     switch ($toolName) {
         case 'list_unions_with_addresses':
             $unions = $mcpAppService->getUnionDirectory();
@@ -888,15 +888,205 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
                 'applications' => $normalized,
             ];
 
+        case 'get_union_details': {
+            $unionId = isset($args['union_id']) && $args['union_id'] !== '' && $args['union_id'] !== null ? (int)$args['union_id'] : 0;
+            $unionCode = trim((string)($args['union_code'] ?? ''));
+            if ($unionId <= 0 && $unionCode === '') {
+                throw new \InvalidArgumentException('Provide union_id or union_code.');
+            }
+            $union = $unionId > 0 ? $mcpAppService->getUnionById($unionId) : null;
+            if (!$union && $unionCode !== '') {
+                $stmt = $mysqli->prepare('SELECT * FROM unions WHERE union_code = ? LIMIT 1');
+                if ($stmt) {
+                    $stmt->bind_param('s', $unionCode);
+                    $stmt->execute();
+                    $union = $stmt->get_result()->fetch_assoc() ?: null;
+                    $stmt->close();
+                }
+            }
+            if (!$union) {
+                throw new \InvalidArgumentException('Union not found.');
+            }
+            return ['union' => $normalizeMcpUnionRow($union)];
+        }
+
+        case 'list_applications': {
+            $unionId = isset($args['union_id']) && $args['union_id'] !== '' && $args['union_id'] !== null ? (int)$args['union_id'] : null;
+            $certificateType = sanitize_input((string)($args['certificate_type'] ?? ''));
+            $status = sanitize_input((string)($args['status'] ?? ''));
+            $search = trim((string)($args['search'] ?? ''));
+            $page = max(1, (int)($args['page'] ?? 1));
+            $limit = (int)($args['limit'] ?? 10);
+            if ($limit <= 0) $limit = 10;
+            $limit = min(50, $limit);
+
+            $list = $mcpAppManager->fetchAllApplications(
+                $unionId,
+                $page,
+                $search,
+                $limit,
+                'apply_date',
+                'DESC',
+                $certificateType !== '' ? $certificateType : null,
+                $status !== '' ? $status : null
+            );
+            $apps = is_array($list['data'] ?? null) ? $list['data'] : (is_array($list['applications'] ?? null) ? $list['applications'] : []);
+            $normalized = array_map(static function ($a) {
+                return [
+                    'application_id' => $a['application_id'] ?? null,
+                    'applicant_id' => $a['applicant_id'] ?? null,
+                    'sonod_number' => $a['sonod_number'] ?? null,
+                    'certificate_type' => $a['certificate_type'] ?? null,
+                    'certificate_type_bn' => $a['certificate_type_bn'] ?? null,
+                    'status' => $a['status'] ?? null,
+                    'applicant_name' => $a['applicant_name'] ?? ($a['name_bn'] ?? ($a['name_en'] ?? null)),
+                    'applicant_phone' => $a['applicant_phone'] ?? ($a['phone'] ?? null),
+                    'union_id' => $a['union_id'] ?? null,
+                    'apply_date' => $a['apply_date'] ?? ($a['created_at'] ?? null),
+                ];
+            }, $apps);
+
+            return [
+                'count' => count($normalized),
+                'total' => (int)($list['total_records'] ?? $list['total'] ?? count($normalized)),
+                'page' => $page,
+                'limit' => $limit,
+                'applications' => $normalized,
+            ];
+        }
+
+        case 'get_dashboard_stats': {
+            $byStatus = [];
+            $byType = [];
+            $total = 0;
+            $res = $mysqli->query('SELECT status, COUNT(*) AS c FROM applications GROUP BY status');
+            if ($res) {
+                while ($row = $res->fetch_assoc()) {
+                    $byStatus[(string)($row['status'] ?? 'unknown')] = (int)$row['c'];
+                    $total += (int)$row['c'];
+                }
+                $res->free();
+            }
+            $res = $mysqli->query('SELECT certificate_type, COUNT(*) AS c FROM applications GROUP BY certificate_type');
+            if ($res) {
+                while ($row = $res->fetch_assoc()) {
+                    $byType[(string)($row['certificate_type'] ?? 'unknown')] = (int)$row['c'];
+                }
+                $res->free();
+            }
+            return ['total' => $total, 'by_status' => $byStatus, 'by_certificate_type' => $byType];
+        }
+
+        case 'review_application': {
+            $applicationId = trim((string)($args['application_id'] ?? ''));
+            $action = (string)($args['action'] ?? '');
+            $reason = trim((string)($args['reason'] ?? ''));
+            if ($applicationId === '') {
+                throw new \InvalidArgumentException('application_id is required.');
+            }
+            if (!in_array($action, ['approve', 'reject'], true)) {
+                throw new \InvalidArgumentException('action must be "approve" or "reject".');
+            }
+            if (mb_strlen($reason) < 3) {
+                throw new \InvalidArgumentException('reason is required (min 3 characters).');
+            }
+
+            if ($action === 'approve') {
+                $post = [
+                    'approval_date' => (string)($args['approval_date'] ?? date('Y-m-d')),
+                    'verification_note' => $reason,
+                    'approval_note' => $reason,
+                ];
+                foreach (['fiscal_year', 'ownership_type_id', 'business_type_id'] as $k) {
+                    if (isset($args[$k]) && $args[$k] !== '') {
+                        $post[$k] = $args[$k];
+                    }
+                }
+                return $mcpAppService->approveApplication($applicationId, $post, null, true);
+            }
+            return $mcpAppService->rejectApplicationPost($applicationId, $reason, null);
+        }
+
         default:
             throw new \InvalidArgumentException("Unknown tool: {$toolName}");
     }
 };
 
-$router->post('/mcp', function () use ($mcpToolExecutor, $resolveMcpBaseUrl) {
+/**
+ * Audit wrapper: log every MCP tool invocation server-side (sanitized:
+ * tool name, actor mode, duration, outcome class only — never arguments).
+ */
+$mcpAuditedExecutor = function (string $toolName, array $args) use ($mcpToolExecutor): array {
+    $started = microtime(true);
+    $actor = !empty($_SESSION['user_id']) ? 'user:' . (int)$_SESSION['user_id'] : 'mcp-api-token';
+    try {
+        $result = $mcpToolExecutor($toolName, $args);
+        error_log(sprintf('MCP_AUDIT tool=%s actor=%s ok=1 ms=%.1f', $toolName, $actor, (microtime(true) - $started) * 1000));
+        return $result;
+    } catch (\Throwable $e) {
+        error_log(sprintf('MCP_AUDIT tool=%s actor=%s ok=0 ms=%.1f err=%s', $toolName, $actor, (microtime(true) - $started) * 1000, get_class($e)));
+        throw $e;
+    }
+};
+
+$router->get('/api/mcp/unions/details', function () use ($mcpToolExecutor) {
+    requireMcpAuth(null, true);
+    try {
+        respondSuccess('Union details retrieved.', $mcpToolExecutor('get_union_details', $_GET));
+    } catch (\InvalidArgumentException $e) {
+        respondError($e->getMessage(), 400);
+    }
+});
+
+$router->get('/api/mcp/applications/list', function () use ($mcpToolExecutor) {
+    requireMcpAuth(null, true);
+    try {
+        respondSuccess('Applications retrieved.', $mcpToolExecutor('list_applications', $_GET));
+    } catch (\InvalidArgumentException $e) {
+        respondError($e->getMessage(), 400);
+    }
+});
+
+$router->get('/api/mcp/dashboard/stats', function () use ($mcpToolExecutor) {
+    requireMcpAuth(null, true);
+    respondSuccess('Dashboard statistics retrieved.', $mcpToolExecutor('get_dashboard_stats', []));
+});
+
+$router->post('/api/mcp/applications/review', function () use ($mcpToolExecutor, $parseMcpPayload) {
+    requireMcpAuth(null, true);
+    $payload = $parseMcpPayload();
+    if (empty($payload)) {
+        respondError('Review payload is required.', 400);
+    }
+    try {
+        respondSuccess('Review action completed.', $mcpToolExecutor('review_application', $payload));
+    } catch (\InvalidArgumentException $e) {
+        respondError($e->getMessage(), 422);
+    }
+});
+
+$router->post('/mcp', function () use ($mcpAuditedExecutor, $resolveMcpBaseUrl) {
     requireMcpAuth($resolveMcpBaseUrl() . '/.well-known/oauth-protected-resource', true);
 
+    $declaredLength = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+    if ($declaredLength > 262144) {
+        http_response_code(413);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
+        echo json_encode(mcpJsonRpcError(null, -32600, 'Invalid Request: body too large (max 256KB)'), JSON_UNESCAPED_UNICODE);
+        return;
+    }
+
     $raw = file_get_contents('php://input');
+    if ($raw !== false && strlen($raw) > 262144) {
+        http_response_code(413);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
+        echo json_encode(mcpJsonRpcError(null, -32600, 'Invalid Request: body too large (max 256KB)'), JSON_UNESCAPED_UNICODE);
+        return;
+    }
     $decoded = ($raw !== false && trim($raw) !== '') ? json_decode($raw, true) : null;
 
     if (!is_array($decoded)) {
@@ -919,7 +1109,7 @@ $router->post('/mcp', function () use ($mcpToolExecutor, $resolveMcpBaseUrl) {
         return;
     }
 
-    $response = handleMcpJsonRpcRequest($decoded, $mcpToolExecutor);
+    $response = handleMcpJsonRpcRequest($decoded, $mcpAuditedExecutor);
     http_response_code($response['httpStatus']);
     if ($response['body'] !== null) {
         header('Content-Type: application/json; charset=utf-8');

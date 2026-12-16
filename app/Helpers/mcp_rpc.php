@@ -244,6 +244,58 @@ if (!function_exists('getMcpToolDefinitions')) {
                     'required' => ['identifier'],
                 ],
             ],
+            [
+                'name' => 'get_union_details',
+                'description' => 'Get full details of a single Union Parishad by union_id or union_code (names, administrative area, address, contacts, coordinates, active status).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'union_id' => ['type' => 'integer', 'description' => 'Union ID.'],
+                        'union_code' => ['type' => 'string', 'description' => 'Union code (used when union_id is absent).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'list_applications',
+                'description' => 'List certificate applications with optional union/certificate-type/status filters and pagination (superadmin overview; use list_applications_by_identifier for citizen identifier search).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'union_id' => ['type' => 'integer', 'description' => 'Optional Union ID filter.'],
+                        'certificate_type' => ['type' => 'string', 'description' => 'Optional certificate type slug filter.'],
+                        'status' => ['type' => 'string', 'description' => 'Optional status filter (e.g., Pending, Approved, Rejected, On Hold).'],
+                        'search' => ['type' => 'string', 'description' => 'Optional free-text search term.'],
+                        'page' => ['type' => 'integer', 'description' => 'Page number (default 1).'],
+                        'limit' => ['type' => 'integer', 'description' => 'Results per page (default 10, max 50).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'get_dashboard_stats',
+                'description' => 'Aggregate application statistics: total count, counts by status, and counts by certificate type.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => (object)[],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
+                'name' => 'review_application',
+                'description' => 'Superadmin review action on a certificate application: approve or reject with a mandatory reason (persisted to the approval audit trail). IMPORTANT: confirm the application, action, and reason with the user before calling.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'application_id' => ['type' => 'string', 'description' => 'Application tracking ID to review.'],
+                        'action' => ['type' => 'string', 'enum' => ['approve', 'reject'], 'description' => 'Review action.'],
+                        'reason' => ['type' => 'string', 'description' => 'Mandatory reason/note (min 3 chars), stored in the audit trail.'],
+                        'approval_date' => ['type' => 'string', 'description' => 'Approval date (YYYY-MM-DD or DD-MM-YYYY); defaults to today. Approve only.'],
+                        'fiscal_year' => ['type' => 'string', 'description' => 'Trade only: fiscal year (required for trade approvals).'],
+                        'ownership_type_id' => ['type' => 'integer', 'description' => 'Trade only: ownership type ID (required for trade approvals).'],
+                        'business_type_id' => ['type' => 'integer', 'description' => 'Trade only: business type ID (required for trade approvals).'],
+                    ],
+                    'required' => ['application_id', 'action', 'reason'],
+                ],
+            ],
         ];
     }
 }
@@ -359,6 +411,22 @@ if (!function_exists('handleMcpJsonRpcRequest')) {
                             'isError' => false,
                         ]),
                     ];
+                } catch (\InvalidArgumentException $e) {
+                    // Authored, developer-safe validation message: return as an actionable hint.
+                    error_log('MCP tool invalid arguments [' . $toolName . ']: ' . $e->getMessage());
+                    return [
+                        'httpStatus' => 200,
+                        'body' => mcpJsonRpcResult($id, [
+                            'content' => [
+                                [
+                                    'type' => 'text',
+                                    'text' => 'Invalid arguments: ' . $e->getMessage(),
+                                ],
+                            ],
+                            'isError' => true,
+                            'error' => ['code' => 'invalid_arguments', 'retryable' => false],
+                        ]),
+                    ];
                 } catch (\Throwable $e) {
                     // Log full error internally, return sanitized message to client
                     error_log('MCP tool call error [' . $toolName . ']: ' . $e->getMessage());
@@ -372,6 +440,7 @@ if (!function_exists('handleMcpJsonRpcRequest')) {
                                 ],
                             ],
                             'isError' => true,
+                            'error' => ['code' => 'tool_execution_failed', 'retryable' => false],
                         ]),
                     ];
                 }
