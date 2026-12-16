@@ -228,6 +228,27 @@ jobs:
             exit 1
           fi
 
+      - name: Preflight FTP connectivity check
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_PORT: ${{ secrets.FTP_PORT }}
+          FTP_PROTOCOL: ${{ secrets.FTP_PROTOCOL }}
+        run: |
+          set -u
+          echo "Preflight: probing ${FTP_HOST}:${FTP_PORT} (protocol=${FTP_PROTOCOL})"
+          if command -v nc >/dev/null 2>&1; then
+            if nc -z -w 10 "$FTP_HOST" "$FTP_PORT"; then
+              echo 'TCP connection OK; proceeding with FTP deploy.'
+            else
+              echo "::error::TCP connection to ${FTP_HOST}:${FTP_PORT} failed (timeout/refused)."
+              echo "::error::Verify FTP_HOST and FTP_PORT secrets, and that the host accepts connections from GitHub-hosted runners (firewall/IP allowlist)."
+              echo "::error::Note: SamKirkland/FTP-Deploy-Action only supports ftp/ftps/ftps-legacy. If the host only exposes SFTP (SSH, e.g. port 22), this action cannot connect; enable FTPS or use an SFTP-based deploy."
+              exit 1
+            fi
+          else
+            echo 'nc not available on runner; skipping preflight.'
+          fi
+
       - name: Clear remote application logs
         env:
           FTP_HOST: ${{ secrets.FTP_HOST }}
