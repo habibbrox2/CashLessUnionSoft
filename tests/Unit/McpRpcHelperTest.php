@@ -48,9 +48,9 @@ final class McpRpcHelperTest extends TestCase
         $this->assertSame(200, $list['httpStatus']);
         $toolNames = array_column($list['body']['result']['tools'], 'name');
         $this->assertSame([
-            'list_addresses',
-            'get_geo_addresses',
             'list_unions_with_addresses',
+            'get_geo_addresses',
+            'list_addresses',
             'get_certificate_types',
             'submit_certificate_application',
             'check_application_status',
@@ -81,6 +81,6 @@ final class McpRpcHelperTest extends TestCase
         ], $executor);
 
         $this->assertTrue($callErr['body']['result']['isError']);
-        $this->assertStringContainsString('Simulated failure', $callErr['body']['result']['content'][0]['text']);
+        $this->assertStringContainsString('Tool execution failed', $callErr['body']['result']['content'][0]['text']);
     }
 }

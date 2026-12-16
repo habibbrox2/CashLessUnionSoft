@@ -11,9 +11,11 @@ interface McpOAuthStore
     public function registerClient(string $clientId, string $name, array $redirectUris): void;
     public function findClient(string $clientId): ?array;
     public function saveAuthorizationCode(string $hash, array $record): void;
-    public function consumeAuthorizationCode(string $hash): ?array;
+    public function consumeAuthorizationCode(string $hash, int $now): ?array;
     public function saveRefreshToken(string $hash, array $record): void;
     public function rotateRefreshToken(string $oldHash, string $newHash, string $clientId, int $newExpiresAt, int $now): ?array;
+    public function purgeExpired(int $now): void;
+    public function cleanupEmptyClients(int $maxAgeSeconds): void;
 }
 
 final class McpMysqliOAuthStore implements McpOAuthStore
@@ -22,8 +24,14 @@ final class McpMysqliOAuthStore implements McpOAuthStore
 
     public function __construct(private mysqli $db)
     {
-        // All DATETIME expiry values are stored and compared in UTC.
-        $this->db->query("SET time_zone = '+00:00'");
+        // Timestamps are stored and compared as UTC DATETIME strings generated in PHP.
+        // Do not change the shared connection time_zone here; this store may be
+        // constructed while loading routes for unrelated requests.
+    }
+
+    private static function utcDateTime(int $timestamp): string
+    {
+        return gmdate('Y-m-d H:i:s', $timestamp);
     }
 
     /**
@@ -113,8 +121,9 @@ final class McpMysqliOAuthStore implements McpOAuthStore
     {
         $this->withSchema(function () use ($clientId, $name, $redirectUris): void {
             $json = json_encode(array_values($redirectUris), JSON_THROW_ON_ERROR);
-            $stmt = $this->db->prepare('INSERT INTO mcp_oauth_clients (client_id, client_name, redirect_uris, created_at) VALUES (?, ?, ?, UTC_TIMESTAMP())');
-            $stmt->bind_param('sss', $clientId, $name, $json);
+            $createdAt = self::utcDateTime(time());
+            $stmt = $this->db->prepare('INSERT INTO mcp_oauth_clients (client_id, client_name, redirect_uris, created_at) VALUES (?, ?, ?, ?)');
+            $stmt->bind_param('ssss', $clientId, $name, $json, $createdAt);
             $stmt->execute();
             $stmt->close();
         });
@@ -138,20 +147,23 @@ final class McpMysqliOAuthStore implements McpOAuthStore
     public function saveAuthorizationCode(string $hash, array $record): void
     {
         $this->withSchema(function () use ($hash, $record): void {
-            $stmt = $this->db->prepare('INSERT INTO mcp_oauth_codes (code_hash, client_id, redirect_uri, code_challenge, scope, expires_at, created_at) VALUES (?, ?, ?, ?, ?, FROM_UNIXTIME(?), UTC_TIMESTAMP())');
-            $stmt->bind_param('sssssi', $hash, $record['client_id'], $record['redirect_uri'], $record['code_challenge'], $record['scope'], $record['expires_at']);
+            $expiresAt = self::utcDateTime((int)$record['expires_at']);
+            $createdAt = self::utcDateTime(time());
+            $stmt = $this->db->prepare('INSERT INTO mcp_oauth_codes (code_hash, client_id, redirect_uri, code_challenge, scope, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+            $stmt->bind_param('sssssss', $hash, $record['client_id'], $record['redirect_uri'], $record['code_challenge'], $record['scope'], $expiresAt, $createdAt);
             $stmt->execute();
             $stmt->close();
         });
     }
 
-    public function consumeAuthorizationCode(string $hash): ?array
+    public function consumeAuthorizationCode(string $hash, int $now): ?array
     {
-        return $this->withSchema(function () use ($hash): ?array {
+        return $this->withSchema(function () use ($hash, $now): ?array {
+            $nowUtc = self::utcDateTime($now);
             $this->db->begin_transaction();
             try {
-                $stmt = $this->db->prepare('SELECT client_id, redirect_uri, code_challenge, scope, UNIX_TIMESTAMP(expires_at) AS expires_at FROM mcp_oauth_codes WHERE code_hash = ? AND expires_at >= UTC_TIMESTAMP() LIMIT 1 FOR UPDATE');
-                $stmt->bind_param('s', $hash);
+                $stmt = $this->db->prepare('SELECT client_id, redirect_uri, code_challenge, scope, expires_at FROM mcp_oauth_codes WHERE code_hash = ? AND expires_at >= ? LIMIT 1 FOR UPDATE');
+                $stmt->bind_param('ss', $hash, $nowUtc);
                 $stmt->execute();
                 $row = $stmt->get_result()->fetch_assoc() ?: null;
                 $stmt->close();
@@ -159,6 +171,7 @@ final class McpMysqliOAuthStore implements McpOAuthStore
                     $this->db->rollback();
                     return null;
                 }
+                $row['expires_at'] = strtotime((string)$row['expires_at'] . ' UTC');
                 $delete = $this->db->prepare('DELETE FROM mcp_oauth_codes WHERE code_hash = ?');
                 $delete->bind_param('s', $hash);
                 $delete->execute();
@@ -176,8 +189,10 @@ final class McpMysqliOAuthStore implements McpOAuthStore
     public function saveRefreshToken(string $hash, array $record): void
     {
         $this->withSchema(function () use ($hash, $record): void {
-            $stmt = $this->db->prepare('INSERT INTO mcp_oauth_refresh_tokens (token_hash, client_id, scope, expires_at, created_at) VALUES (?, ?, ?, FROM_UNIXTIME(?), UTC_TIMESTAMP())');
-            $stmt->bind_param('sssi', $hash, $record['client_id'], $record['scope'], $record['expires_at']);
+            $expiresAt = self::utcDateTime((int)$record['expires_at']);
+            $createdAt = self::utcDateTime(time());
+            $stmt = $this->db->prepare('INSERT INTO mcp_oauth_refresh_tokens (token_hash, client_id, scope, expires_at, created_at) VALUES (?, ?, ?, ?, ?)');
+            $stmt->bind_param('sssss', $hash, $record['client_id'], $record['scope'], $expiresAt, $createdAt);
             $stmt->execute();
             $stmt->close();
         });
@@ -186,10 +201,13 @@ final class McpMysqliOAuthStore implements McpOAuthStore
     public function rotateRefreshToken(string $oldHash, string $newHash, string $clientId, int $newExpiresAt, int $now): ?array
     {
         return $this->withSchema(function () use ($oldHash, $newHash, $clientId, $newExpiresAt, $now): ?array {
+            $nowUtc = self::utcDateTime($now);
+            $newExpiresUtc = self::utcDateTime($newExpiresAt);
+            $createdAt = self::utcDateTime($now);
             $this->db->begin_transaction();
             try {
-                $stmt = $this->db->prepare('SELECT client_id, scope, UNIX_TIMESTAMP(expires_at) AS expires_at FROM mcp_oauth_refresh_tokens WHERE token_hash = ? AND client_id = ? AND expires_at >= FROM_UNIXTIME(?) LIMIT 1 FOR UPDATE');
-                $stmt->bind_param('ssi', $oldHash, $clientId, $now);
+                $stmt = $this->db->prepare('SELECT client_id, scope, expires_at FROM mcp_oauth_refresh_tokens WHERE token_hash = ? AND client_id = ? AND expires_at >= ? LIMIT 1 FOR UPDATE');
+                $stmt->bind_param('sss', $oldHash, $clientId, $nowUtc);
                 $stmt->execute();
                 $row = $stmt->get_result()->fetch_assoc() ?: null;
                 $stmt->close();
@@ -197,6 +215,7 @@ final class McpMysqliOAuthStore implements McpOAuthStore
                     $this->db->rollback();
                     return null;
                 }
+                $row['expires_at'] = strtotime((string)$row['expires_at'] . ' UTC');
                 $delete = $this->db->prepare('DELETE FROM mcp_oauth_refresh_tokens WHERE token_hash = ?');
                 $delete->bind_param('s', $oldHash);
                 $delete->execute();
@@ -206,8 +225,8 @@ final class McpMysqliOAuthStore implements McpOAuthStore
                     $this->db->rollback();
                     return null;
                 }
-                $insert = $this->db->prepare('INSERT INTO mcp_oauth_refresh_tokens (token_hash, client_id, scope, expires_at, created_at) VALUES (?, ?, ?, FROM_UNIXTIME(?), UTC_TIMESTAMP())');
-                $insert->bind_param('sssi', $newHash, $row['client_id'], $row['scope'], $newExpiresAt);
+                $insert = $this->db->prepare('INSERT INTO mcp_oauth_refresh_tokens (token_hash, client_id, scope, expires_at, created_at) VALUES (?, ?, ?, ?, ?)');
+                $insert->bind_param('sssss', $newHash, $row['client_id'], $row['scope'], $newExpiresUtc, $createdAt);
                 $insert->execute();
                 $insert->close();
                 $this->db->commit();
@@ -218,6 +237,33 @@ final class McpMysqliOAuthStore implements McpOAuthStore
             }
         });
     }
+
+    public function purgeExpired(int $now): void
+    {
+        $this->withSchema(function () use ($now): void {
+            $cutoff = self::utcDateTime($now);
+            $codes = $this->db->prepare('DELETE FROM mcp_oauth_codes WHERE expires_at < ?');
+            $codes->bind_param('s', $cutoff);
+            $codes->execute();
+            $codes->close();
+
+            $refresh = $this->db->prepare('DELETE FROM mcp_oauth_refresh_tokens WHERE expires_at < ?');
+            $refresh->bind_param('s', $cutoff);
+            $refresh->execute();
+            $refresh->close();
+        });
+    }
+
+    public function cleanupEmptyClients(int $maxAgeSeconds): void
+    {
+        $this->withSchema(function () use ($maxAgeSeconds): void {
+            $cutoff = self::utcDateTime(time() - $maxAgeSeconds);
+            $stmt = $this->db->prepare('DELETE c FROM mcp_oauth_clients c LEFT JOIN mcp_oauth_codes co ON c.client_id = co.client_id LEFT JOIN mcp_oauth_refresh_tokens rt ON c.client_id = rt.client_id WHERE c.created_at < ? AND co.client_id IS NULL AND rt.client_id IS NULL');
+            $stmt->bind_param('s', $cutoff);
+            $stmt->execute();
+            $stmt->close();
+        });
+    }
 }
 
 final class McpOAuthService
@@ -226,7 +272,12 @@ final class McpOAuthService
     private const ACCESS_TTL = 3600;
     private const REFRESH_TTL = 2592000;
 
-    public function __construct(private McpOAuthStore $store, private string $signingSecret) {}
+    public function __construct(private McpOAuthStore $store, private string $signingSecret)
+    {
+        if (strlen($signingSecret) < 32) {
+            throw new \InvalidArgumentException('MCP OAuth signing secret must be at least 32 characters.');
+        }
+    }
 
     public static function isValidRedirectUri(string $uri): bool
     {
@@ -252,10 +303,26 @@ final class McpOAuthService
         return ['client_id' => $clientId, 'client_name' => $clientName, 'redirect_uris' => $uris];
     }
 
+    public function getClient(string $clientId): ?array
+    {
+        if ($clientId === '' || strlen($clientId) > 64) return null;
+        return $this->store->findClient($clientId);
+    }
+
     public function isRegisteredRedirect(string $clientId, string $redirectUri): bool
     {
         $client = $this->store->findClient($clientId);
         return $client !== null && in_array($redirectUri, $client['redirect_uris'], true);
+    }
+
+    public function purgeExpiredGrants(?int $now = null): void
+    {
+        $this->store->purgeExpired($now ?? time());
+    }
+
+    public function cleanupEmptyClients(?int $maxAgeSeconds = null): void
+    {
+        $this->store->cleanupEmptyClients($maxAgeSeconds ?? 86400);
     }
 
     public function issueAuthorizationCode(string $clientId, string $redirectUri, string $challenge, string $method, string $scope): string
@@ -276,7 +343,7 @@ final class McpOAuthService
     {
         $this->assertSigningSecret();
         if ($code === '' || strlen($code) > 256 || $clientId === '' || $redirectUri === '') throw new InvalidArgumentException('code, client_id and redirect_uri are required.');
-        $record = $this->store->consumeAuthorizationCode(hash('sha256', $code));
+        $record = $this->store->consumeAuthorizationCode(hash('sha256', $code), time());
         if ($record === null) throw new InvalidArgumentException('Invalid, expired, or already-used authorization code.');
         if (!hash_equals((string)$record['client_id'], $clientId) || !hash_equals((string)$record['redirect_uri'], $redirectUri)) throw new InvalidArgumentException('client_id or redirect_uri mismatch.');
         if (!verifyPkceS256($verifier, (string)$record['code_challenge'])) throw new InvalidArgumentException('PKCE verification failed.');

@@ -24,7 +24,7 @@ final class McpOAuthRepositoryIntegrationTest extends TestCase
             (int)(getenv('MCP_TEST_DB_PORT') ?: 3306)
         );
         $this->db->set_charset('utf8mb4');
-        $this->service = new McpOAuthService(new McpMysqliOAuthStore($this->db), 'integration-test-signing-secret');
+        $this->service = new McpOAuthService(new McpMysqliOAuthStore($this->db), 'integration-test-signing-secret-32chars');
     }
 
     protected function tearDown(): void

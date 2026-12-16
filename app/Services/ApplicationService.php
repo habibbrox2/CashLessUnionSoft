@@ -901,7 +901,7 @@ class ApplicationService
             }
         }
 
-        // --- Sanitise extra_data ---
+        // --- Sanitise extra_data (normalize to JSON string) ---
         $extra_data = $post['extra_data'] ?? '{}';
         if (is_string($extra_data)) {
             $extra_data = trim($extra_data);
@@ -909,9 +909,11 @@ class ApplicationService
                 $extra_data = '{}';
             } else {
                 $decoded = json_decode($extra_data, true);
-                $extra_data = (json_last_error() === JSON_ERROR_NONE)
-                    ? json_encode($decoded, JSON_UNESCAPED_UNICODE)
-                    : '{}';
+                if (json_last_error() !== JSON_ERROR_NONE) {
+                    $extra_data = '{}';
+                } else {
+                    $extra_data = json_encode($decoded, JSON_UNESCAPED_UNICODE);
+                }
             }
         } elseif (is_array($extra_data)) {
             $extra_data = json_encode($extra_data, JSON_UNESCAPED_UNICODE);

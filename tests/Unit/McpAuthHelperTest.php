@@ -34,6 +34,30 @@ final class McpAuthHelperTest extends TestCase
         $this->assertFalse(verifyMcpToken('my-secret', ''));
     }
 
+    public function testIsMcpSessionSuperadmin(): void
+    {
+        $hadSession = isset($_SESSION);
+        $original = $_SESSION ?? null;
+
+        $_SESSION = [];
+        $this->assertFalse(isMcpSessionSuperadmin());
+
+        $_SESSION = ['logged_in' => true, 'role_id' => 2];
+        $this->assertFalse(isMcpSessionSuperadmin());
+
+        $_SESSION = ['logged_in' => true, 'role_id' => '1'];
+        $this->assertTrue(isMcpSessionSuperadmin());
+
+        $_SESSION = ['role_id' => 1];
+        $this->assertFalse(isMcpSessionSuperadmin());
+
+        if ($hadSession) {
+            $_SESSION = $original;
+        } else {
+            unset($_SESSION);
+        }
+    }
+
     public function testSignedCertificateTokenVerificationAndUrlGeneration(): void
     {
         $secret = 'unit-test-signing-secret';

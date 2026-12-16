@@ -12,7 +12,15 @@ $mcpAppService = new ApplicationService($mysqli);
 $mcpAppManager = $mcpAppService->getAppManager();
 
 require_once __DIR__ . '/../../Services/McpOAuthService.php';
-$mcpOAuthService = new McpOAuthService(new McpMysqliOAuthStore($mysqli), getMcpSigningSecret());
+$mcpSigningSecret = getMcpSigningSecret();
+if ($mcpSigningSecret === '') {
+    // Fail early and visibly: no HMAC secret means no secure token operations
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['error' => 'server_error', 'error_description' => 'MCP signing secret not configured.']);
+    exit;
+}
+$mcpOAuthService = new McpOAuthService(new McpMysqliOAuthStore($mysqli), $mcpSigningSecret);
 
 /**
  * Parse JSON request body or fallback to $_POST.
@@ -48,19 +56,20 @@ $parseMcpPayload = function (): array {
  * Resolve the public base URL for building signed certificate download links.
  */
 $resolveMcpBaseUrl = function (): string {
+    $configured = getMcpEnvValue('APP_URL');
+    if ($configured !== '') {
+        return rtrim($configured, '/');
+    }
+
+    // Fallback: use HTTP_HOST but only if it looks like our expected domain (defense in depth)
     $host = $_SERVER['HTTP_HOST'] ?? '';
-    if ($host !== '') {
+    if ($host !== '' && preg_match('/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/', $host)) {
         $forwardedProto = strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''));
         $isHttps = $forwardedProto === 'https'
             || (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
             || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
         $scheme = $isHttps ? 'https' : 'http';
         return $scheme . '://' . $host;
-    }
-
-    $configured = getMcpEnvValue('APP_URL');
-    if ($configured !== '') {
-        return rtrim($configured, '/');
     }
 
     return 'http://localhost';
@@ -70,7 +79,7 @@ $resolveMcpBaseUrl = function (): string {
 // 1. MCP HEALTH CHECK
 // ================================================================
 $router->get('/api/mcp/health', function () {
-    requireMcpAuth();
+    requireMcpAuth(null, true);
     respondSuccess('MCP API is ready.', [
         'service' => 'CashLessUnionSoft MCP API',
         'timestamp' => date('c'),
@@ -82,7 +91,7 @@ $router->get('/api/mcp/health', function () {
 // 2. LIST CERTIFICATE TYPES
 // ================================================================
 $router->get('/api/mcp/certificate-types', function () use ($mcpAppManager) {
-    requireMcpAuth();
+    requireMcpAuth(null, true);
 
     $unionId = isset($_GET['union_id']) && $_GET['union_id'] !== '' ? (int)$_GET['union_id'] : null;
     $types = $mcpAppManager->CertificateTypeLists($unionId);
@@ -97,7 +106,7 @@ $router->get('/api/mcp/certificate-types', function () use ($mcpAppManager) {
 // 3. SUBMIT NEW APPLICATION
 // ================================================================
 $router->post('/api/mcp/applications/{certificate_type}/apply', function ($certificate_type = null) use ($mcpAppService, $parseMcpPayload) {
-    requireMcpAuth();
+    requireMcpAuth(null, true);
 
     $certificateType = sanitize_input($certificate_type ?: 'application');
     $payload = $parseMcpPayload();
@@ -132,7 +141,7 @@ $router->post('/api/mcp/applications/{certificate_type}/apply', function ($certi
 // 4. CHECK APPLICATION STATUS
 // ================================================================
 $router->get('/api/mcp/applications/status', function () use ($mcpAppService, $mcpAppManager) {
-    requireMcpAuth();
+    requireMcpAuth(null, true);
 
     $applicationId = sanitize_input($_GET['application_id'] ?? '');
     $sonodNumber = sanitize_input($_GET['sonod_number'] ?? '');
@@ -185,7 +194,7 @@ $router->get('/api/mcp/applications/status', function () use ($mcpAppService, $m
 // 5. GENERATE SIGNED CERTIFICATE DOWNLOAD LINK
 // ================================================================
 $router->get('/api/mcp/certificates/download-link', function () use ($mcpAppService, $resolveMcpBaseUrl) {
-    requireMcpAuth();
+    requireMcpAuth(null, true);
 
     $applicationId = sanitize_input($_GET['application_id'] ?? '');
     $sonodNumber = sanitize_input($_GET['sonod_number'] ?? '');
@@ -316,6 +325,12 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
 
         case 'submit_certificate_application':
             $certificateType = sanitize_input((string)($args['certificate_type'] ?? 'application'));
+            // Validate certificate_type against registered certificate types
+            $validTypes = $mcpAppManager->CertificateTypeLists();
+            $validSlugs = array_column($validTypes, 'certificate_type');
+            if (!in_array($certificateType, $validSlugs, true)) {
+                throw new \InvalidArgumentException('Invalid certificate_type: ' . $certificateType);
+            }
             unset($args['certificate_type']);
             if (empty($args['union_code']) || (empty($args['name_bn']) && empty($args['name_en']))) {
                 throw new \InvalidArgumentException('union_code and name_bn (or name_en) are required.');
@@ -423,7 +438,7 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
 };
 
 $router->post('/mcp', function () use ($mcpToolExecutor, $resolveMcpBaseUrl) {
-    requireMcpAuth($resolveMcpBaseUrl() . '/.well-known/oauth-protected-resource');
+    requireMcpAuth($resolveMcpBaseUrl() . '/.well-known/oauth-protected-resource', true);
 
     $raw = file_get_contents('php://input');
     $decoded = ($raw !== false && trim($raw) !== '') ? json_decode($raw, true) : null;
@@ -431,7 +446,20 @@ $router->post('/mcp', function () use ($mcpToolExecutor, $resolveMcpBaseUrl) {
     if (!is_array($decoded)) {
         http_response_code(400);
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
         echo json_encode(mcpJsonRpcError(null, -32700, 'Parse error: Invalid JSON'), JSON_UNESCAPED_UNICODE);
+        return;
+    }
+
+    // Validate JSON-RPC content type
+    $contentType = $_SERVER['CONTENT_TYPE'] ?? '';
+    if (stripos($contentType, 'application/json') === false) {
+        http_response_code(415);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
+        echo json_encode(mcpJsonRpcError(null, -32600, 'Invalid Request: Content-Type must be application/json'), JSON_UNESCAPED_UNICODE);
         return;
     }
 
@@ -439,21 +467,37 @@ $router->post('/mcp', function () use ($mcpToolExecutor, $resolveMcpBaseUrl) {
     http_response_code($response['httpStatus']);
     if ($response['body'] !== null) {
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
         echo json_encode($response['body'], JSON_UNESCAPED_UNICODE);
     }
 });
 
 $router->get('/mcp', function () use ($resolveMcpBaseUrl) {
-    requireMcpAuth($resolveMcpBaseUrl() . '/.well-known/oauth-protected-resource');
+    requireMcpAuth($resolveMcpBaseUrl() . '/.well-known/oauth-protected-resource', true);
     http_response_code(405);
     header('Allow: POST');
     header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
     echo json_encode(mcpJsonRpcError(null, -32000, 'Method Not Allowed: Use POST /mcp for stateless JSON-RPC requests.'), JSON_UNESCAPED_UNICODE);
 });
 
-$router->get('/mcp/token', function () use ($resolveMcpBaseUrl) {
-    // Return the user's MCP access token if logged in
+$router->post('/mcp/token', function () use ($resolveMcpBaseUrl) {
+    // Return the superadmin's MCP access token if logged in
     header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+    if (empty($_SESSION['user_id'])) {
+        http_response_code(401);
+        echo json_encode(['error' => 'Login required.'], JSON_UNESCAPED_UNICODE);
+        return;
+    }
+    if (!isMcpSessionSuperadmin()) {
+        http_response_code(403);
+        echo json_encode(['error' => 'Superadmin privilege required.'], JSON_UNESCAPED_UNICODE);
+        return;
+    }
     if (isset($_SESSION['mcp_access_token'])) {
         $token = $_SESSION['mcp_access_token'];
         // Check expiry via signed payload verification
@@ -479,6 +523,8 @@ $router->get('/mcp/token', function () use ($resolveMcpBaseUrl) {
 $protectedResourceHandler = function () use ($resolveMcpBaseUrl) {
     $base = $resolveMcpBaseUrl();
     header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
     echo json_encode([
         'resource'                 => $base . '/mcp',
         'authorization_servers'    => [$base],
@@ -493,6 +539,8 @@ $router->get('/.well-known/oauth-protected-resource/mcp', $protectedResourceHand
 $router->get('/.well-known/oauth-authorization-server', function () use ($resolveMcpBaseUrl) {
     $base = $resolveMcpBaseUrl();
     header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
     echo json_encode([
         'issuer'                                => $base,
         'authorization_endpoint'                => $base . '/oauth/authorize',
@@ -511,8 +559,22 @@ $router->post('/oauth/register', function () use ($parseMcpPayload, $mcpOAuthSer
     try {
         $payload = $parseMcpPayload();
         $redirectUris = is_array($payload['redirect_uris'] ?? null) ? $payload['redirect_uris'] : [];
+        if ($redirectUris === [] || count($redirectUris) > 10) {
+            http_response_code(400);
+            echo json_encode(['error' => 'invalid_client_metadata', 'error_description' => 'redirect_uris must contain between 1 and 10 URIs.']);
+            return;
+        }
+        foreach ($redirectUris as $uri) {
+            if (!is_string($uri) || !McpOAuthService::isValidRedirectUri($uri)) {
+                http_response_code(400);
+                echo json_encode(['error' => 'invalid_client_metadata', 'error_description' => 'Every redirect URI must be HTTPS, except loopback HTTP, and contain no fragment or userinfo.']);
+                return;
+            }
+        }
         $clientName = sanitize_input((string)($payload['client_name'] ?? 'MCP Client'));
         $client = $mcpOAuthService->registerClient($clientName, $redirectUris);
+        // Best-effort cleanup of stale client rows (older than 24h with no codes/tokens)
+        $mcpOAuthService->cleanupEmptyClients(86400);
         http_response_code(201);
         echo json_encode([
             'client_id' => $client['client_id'],
@@ -536,6 +598,8 @@ $router->post('/oauth/register', function () use ($parseMcpPayload, $mcpOAuthSer
 $renderOauthAuthorizePage = function (array $params, string $errorMsg = '') {
     $csrfToken = function_exists('generateCsrfToken') ? generateCsrfToken() : '';
     $e = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+    $clientName = $e((string)($params['client_name'] ?? 'MCP Client'));
+    $redirectHost = parse_url((string)($params['redirect_uri'] ?? ''), PHP_URL_HOST) ?? '';
     $errorHtml = $errorMsg !== ''
         ? "<div style='background:#fdecea;color:#b71c1c;padding:10px 14px;border-radius:6px;margin-bottom:14px;font-size:14px;'>" . $e($errorMsg) . "</div>"
         : '';
@@ -556,12 +620,18 @@ $renderOauthAuthorizePage = function (array $params, string $errorMsg = '') {
   input[type=password]{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cbd5e0;border-radius:8px;font-size:14px;margin-bottom:16px;}
   button{width:100%;background:#1b4332;color:#fff;border:none;border-radius:8px;padding:11px;font-size:15px;font-weight:600;cursor:pointer;}
   button:hover{background:#2d6a4f;}
+  .client-info{background:#e8f5e9;border:1px solid #c8e6c9;border-radius:8px;padding:12px 14px;margin-bottom:16px;font-size:13px;color:#1b5e20;}
+  .client-info strong{color:#1b4332;}
 </style>
 </head>
 <body>
   <div class='card'>
     <h2>CashLessUnionSoft MCP সংযোগ</h2>
-    <p>Gemini / ChatGPT-কে আপনার ইউনিয়ন সনদ সেবায় (আবেদন ও সনদ ডাউনলোড) সংযুক্ত করতে নিচের ঘরে আপনার <strong>MCP API Token</strong> দিয়ে অনুমোদন দিন।</p>
+    <div class='client-info'>
+      <strong>ক্লাইন্ট:</strong> {$clientName}<br>
+      <strong>রিডাইরেক্ট হোস্ট:</strong> {$redirectHost}
+    </div>
+    <p>Gemini / ChatGPT-কে আপনার ইউনিয়ন সনদ সেবায় (আবেদন ও সনদ ডাউনলোড) সংযুক্ত করতে অনুমোদন দিন।</p>
     {$errorHtml}
     <form method='POST' action='/oauth/authorize'>
       <input type='hidden' name='csrf_token' value='" . $e($csrfToken) . "'>
@@ -595,7 +665,12 @@ $router->get('/oauth/authorize', function () use ($renderOauthAuthorizePage, $mc
         echo 'PKCE S256 is required.';
         return;
     }
-    $renderOauthAuthorizePage($_GET);
+    $client = $mcpOAuthService->getClient($clientId);
+    $params = $_GET;
+    if ($client !== null) {
+        $params['client_name'] = $client['client_name'] ?? '';
+    }
+    $renderOauthAuthorizePage($params);
 });
 
 $router->post('/oauth/authorize', function () use ($renderOauthAuthorizePage, $mcpOAuthService) {
@@ -635,6 +710,8 @@ $router->post('/oauth/authorize', function () use ($renderOauthAuthorizePage, $m
 
 $router->post('/oauth/token', function () use ($parseMcpPayload, $mcpOAuthService) {
     header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
     try {
         $payload = $parseMcpPayload();
         $grantType = (string)($payload['grant_type'] ?? '');
@@ -667,15 +744,13 @@ $router->post('/oauth/token', function () use ($parseMcpPayload, $mcpOAuthServic
 });
 
 $router->get('/mcp/token-callback', function () use ($resolveMcpBaseUrl) {
-    // OAuth callback endpoint for MCP token exchange
+    // OAuth callback endpoint for MCP token exchange - protected by MCP API token
     header('Content-Type: application/json; charset=utf-8');
+    requireMcpAuth(null, true);
     if (isset($_GET['code'])) {
-        // Exchange authorization code for tokens
-        // In a full deployment, the client would register and exchange here
-        // For now, respond with instructions
         echo json_encode([
             'status' => 'callback endpoint',
-            'message' 'Exchange authorization code for MCP tokens at /oauth/token',
+            'message' => 'Exchange authorization code for MCP tokens at /oauth/token',
             'example' => 'POST /oauth/token with code, client_id, redirect_uri, code_verifier'
         ], JSON_UNESCAPED_UNICODE);
     } else {

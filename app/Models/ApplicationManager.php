@@ -804,6 +804,27 @@ class ApplicationManager
         // Normalize file paths to prevent malformed URLs
         $data['applicant_photo'] = normalize_file_path($data['applicant_photo'] ?? '');
 
+        // Normalize extra_data to JSON string (arrays/objects become JSON, invalid falls back to {})
+        $extra_data = $data['extra_data'] ?? '{}';
+        if (is_string($extra_data)) {
+            $extra_data = trim($extra_data);
+            if ($extra_data === '') {
+                $extra_data = '{}';
+            } else {
+                $decoded = json_decode($extra_data, true);
+                if (json_last_error() !== JSON_ERROR_NONE) {
+                    $extra_data = '{}';
+                } else {
+                    $extra_data = json_encode($decoded, JSON_UNESCAPED_UNICODE);
+                }
+            }
+        } elseif (is_array($extra_data)) {
+            $extra_data = json_encode($extra_data, JSON_UNESCAPED_UNICODE);
+        } else {
+            $extra_data = '{}';
+        }
+        $data['extra_data'] = $extra_data;
+
         $stmt = $this->conn->prepare("INSERT INTO applications (
             application_id, applicant_id, certificate_type, union_id, sonod_number, name_en, name_bn, nid, birth_id, passport_no, birth_date,
             gender, father_name_en, father_name_bn, mother_name_en, mother_name_bn, occupation, resident, educational_qualification,
@@ -814,7 +835,7 @@ class ApplicationManager
         if (!$stmt) {
             return [
                 'status' => 'error',
-                'message' => 'Statement prepare failed: ' . $this->conn->error
+                'message' => 'Application creation failed.'
             ];
         }
 
@@ -856,7 +877,7 @@ class ApplicationManager
         if (!$stmt->execute()) {
             return [
                 'status' => 'error',
-                'message' => 'Database execution failed: ' . $stmt->error
+                'message' => 'Application creation failed.'
             ];
         }
 

@@ -31,7 +31,7 @@ class UnionModel {
 
     /** Fetch geographic areas (divisions/districts/upazilas) with union counts and coordinates. */
     public function getGeoAreas(): array {
-        $sql = "SELECT";
+        $sql = "SELECT
                     CASE WHEN division_name_en IS NOT NULL THEN 'division'
                          WHEN district_name_en IS NOT NULL THEN 'district'
                          WHEN upazila_name_en IS NOT NULL THEN 'upazila'

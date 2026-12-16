@@ -28,6 +28,8 @@ if (!function_exists('respondSuccess')) {
     function respondSuccess($message, $data = null, $statusCode = 200) {
         http_response_code($statusCode);
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
         
         echo json_encode([
             'status' => 'success',
@@ -59,6 +61,8 @@ if (!function_exists('respondError')) {
     function respondError($message, $statusCode = 400, $data = null) {
         http_response_code($statusCode);
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
         
         echo json_encode([
             'status' => 'error',
@@ -89,6 +93,8 @@ if (!function_exists('respondWarning')) {
     function respondWarning($message, $data = null) {
         http_response_code(200);
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
         
         echo json_encode([
             'status' => 'warning',
@@ -119,6 +125,8 @@ if (!function_exists('respondInfo')) {
     function respondInfo($message, $data = null) {
         http_response_code(200);
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
         
         echo json_encode([
             'status' => 'info',
@@ -157,6 +165,8 @@ if (!function_exists('respond')) {
     function respond($status, $message, $data = null, $statusCode = 200) {
         http_response_code($statusCode);
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
         
         echo json_encode([
             'status' => $status,
@@ -189,6 +199,8 @@ if (!function_exists('respondValidationError')) {
     function respondValidationError($errors) {
         http_response_code(422);
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
         
         echo json_encode([
             'status' => 'validation_error',
@@ -213,6 +225,8 @@ if (!function_exists('respondPaginated')) {
     function respondPaginated($items, $page, $pageSize, $total, $message = 'Success') {
         http_response_code(200);
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
         
         $totalPages = ceil($total / $pageSize);
         

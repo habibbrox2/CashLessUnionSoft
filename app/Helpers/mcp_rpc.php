@@ -242,13 +242,15 @@ if (!function_exists('handleMcpJsonRpcRequest')) {
                         ]),
                     ];
                 } catch (\Throwable $e) {
+                    // Log full error internally, return sanitized message to client
+                    error_log('MCP tool call error [' . $toolName . ']: ' . $e->getMessage());
                     return [
                         'httpStatus' => 200,
                         'body' => mcpJsonRpcResult($id, [
                             'content' => [
                                 [
                                     'type' => 'text',
-                                    'text' => 'Error: ' . $e->getMessage(),
+                                    'text' => 'Tool execution failed.',
                                 ],
                             ],
                             'isError' => true,
