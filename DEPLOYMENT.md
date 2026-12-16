@@ -49,7 +49,17 @@ DB_NAME=prod_db
 # ... all other variables from .env.example ...
 FCM_ENABLED=true
 FCM_API_KEY=AIzaSy...
+# MCP (Model Context Protocol) server — see docs/MCP_SETUP_GUIDE.md
+APP_URL=https://yourdomain.com
+MCP_API_TOKEN=<64-char random secret>
+MCP_SIGNING_SECRET=<separate 32+ char secret>
+MCP_DOWNLOAD_TTL=900
 # ... etc
+```
+
+Generate strong values with:
+```bash
+php -r "echo bin2hex(random_bytes(32)) . PHP_EOL;"
 ```
 
 ### Firebase Service Account (for FCM)
@@ -138,6 +148,7 @@ After deployment completes:
 3. **Test chat**: Open visitor widget, send message
 4. **Check admin panel**: Login, verify notifications work
 5. **Check logs**: `storage/logs/` for any errors
+6. **Test MCP** (if enabled): `curl -X POST https://yourdomain.com/mcp -H "Authorization: Bearer <MCP_API_TOKEN>" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'` should return the tool registry, not `401`
 
 ---
 
@@ -152,6 +163,10 @@ After deployment completes:
 - [ ] HTTPS enforced on hosting
 - [ ] Database credentials are strong and unique
 - [ ] SSH keys used instead of passwords (if possible)
+- [ ] `MCP_API_TOKEN` / `MCP_SIGNING_SECRET` are strong, unique, and stored only in GitHub Secrets / server `.env`
+- [ ] `public/.htaccess` passes the `Authorization` header to PHP (required for Bearer auth on Apache/cPanel)
+- [ ] MCP OAuth migration applied: `database/migrations/20261206_create_mcp_oauth_tables.sql`
+- [ ] MCP OAuth clients re-registered after deploy (old stateless grants are intentionally rejected)
 
 ---
 
