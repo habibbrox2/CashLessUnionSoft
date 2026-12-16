@@ -313,5 +313,90 @@ export function createUnionMcpServer(apiClient: UnionApiClient): McpServer {
     }
   );
 
+  // 10. Get Union Details
+  server.tool(
+    'get_union_details',
+    'Get full details of a single Union Parishad by union_id or union_code (names, administrative area, address, contacts, coordinates, active status).',
+    {
+      union_id: z.number().int().positive().optional().describe('Union ID.'),
+      union_code: z.string().optional().describe('Union code (used when union_id is absent).'),
+    },
+    async ({ union_id, union_code }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/unions/details', {
+          query: { union_id, union_code },
+        });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
+  // 11. List Applications (superadmin overview)
+  server.tool(
+    'list_applications',
+    'List certificate applications with optional union/certificate-type/status filters and pagination (superadmin overview; use list_applications_by_identifier for citizen identifier search).',
+    {
+      union_id: z.number().int().positive().optional().describe('Optional Union ID filter.'),
+      certificate_type: z.string().optional().describe('Optional certificate type slug filter.'),
+      status: z.string().optional().describe('Optional status filter (e.g., Pending, Approved, Rejected, On Hold).'),
+      search: z.string().optional().describe('Optional free-text search term.'),
+      page: z.number().int().positive().optional().describe('Page number (default 1).'),
+      limit: z.number().int().positive().max(50).optional().describe('Results per page (default 10, max 50).'),
+    },
+    async ({ union_id, certificate_type, status, search, page, limit }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/applications/list', {
+          query: { union_id, certificate_type, status, search, page, limit },
+        });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
+  // 12. Dashboard Statistics
+  server.tool(
+    'get_dashboard_stats',
+    'Aggregate application statistics: total count, counts by status, and counts by certificate type.',
+    {},
+    async () => {
+      try {
+        const res = await apiClient.request('/api/mcp/dashboard/stats');
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
+  // 13. Review Application (superadmin approve/reject)
+  server.tool(
+    'review_application',
+    'Superadmin review action on a certificate application: approve or reject with a mandatory reason (persisted to the approval audit trail). IMPORTANT: confirm the application, action, and reason with the user before calling.',
+    {
+      application_id: z.string().min(1).describe('Application tracking ID to review.'),
+      action: z.enum(['approve', 'reject']).describe('Review action.'),
+      reason: z.string().min(3).describe('Mandatory reason/note (min 3 chars), stored in the audit trail.'),
+      approval_date: z.string().optional().describe('Approval date (YYYY-MM-DD or DD-MM-YYYY); defaults to today. Approve only.'),
+      fiscal_year: z.string().optional().describe('Trade only: fiscal year (required for trade approvals).'),
+      ownership_type_id: z.number().int().positive().optional().describe('Trade only: ownership type ID.'),
+      business_type_id: z.number().int().positive().optional().describe('Trade only: business type ID.'),
+    },
+    async ({ application_id, action, reason, approval_date, fiscal_year, ownership_type_id, business_type_id }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/applications/review', {
+          method: 'POST',
+          body: { application_id, action, reason, approval_date, fiscal_year, ownership_type_id, business_type_id },
+        });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
   return server;
 }

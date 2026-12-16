@@ -107,4 +107,37 @@ final class McpAuthHelperTest extends TestCase
         // verifyMcpToken should accept OAuth access tokens signed with signingSecret
         $this->assertTrue(verifyMcpToken($access, 'static-token', $secret));
     }
+
+    public function testMcpRateLimitCheckEnforcesWindowAndFailsOpen(): void
+    {
+        $dir = sys_get_temp_dir() . '/mcp-rate-test-' . bin2hex(random_bytes(6));
+        $_SERVER['REMOTE_ADDR'] = '203.0.113.7';
+
+        $first = mcp_rate_limit_check(2, 60, $dir);
+        $this->assertTrue($first['allowed']);
+        $second = mcp_rate_limit_check(2, 60, $dir);
+        $this->assertTrue($second['allowed']);
+        $third = mcp_rate_limit_check(2, 60, $dir);
+        $this->assertFalse($third['allowed']);
+        $this->assertGreaterThanOrEqual(1, $third['retry_after']);
+
+        // A different IP is not affected by the first IP's bucket.
+        $_SERVER['REMOTE_ADDR'] = '203.0.113.8';
+        $other = mcp_rate_limit_check(2, 60, $dir);
+        $this->assertTrue($other['allowed']);
+
+        // Unwritable storage (a file where a directory is needed) fails open.
+        $blocker = tempnam(sys_get_temp_dir(), 'mcp-blocker');
+        $failOpen = mcp_rate_limit_check(1, 60, $blocker . '/nested');
+        $this->assertTrue($failOpen['allowed']);
+        @unlink($blocker);
+
+        // Cleanup bucket files.
+        foreach (glob($dir . '/*/*.cnt') ?: [] as $file) {
+            @unlink($file);
+        }
+        @rmdir($dir . '/' . substr(hash('sha256', 'mcp-rate|203.0.113.7'), 0, 2));
+        @rmdir($dir . '/' . substr(hash('sha256', 'mcp-rate|203.0.113.8'), 0, 2));
+        @rmdir($dir);
+    }
 }

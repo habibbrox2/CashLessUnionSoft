@@ -60,6 +60,10 @@ final class McpRpcHelperTest extends TestCase
             'submit_warish_application',
             'get_application_details',
             'list_applications_by_identifier',
+            'get_union_details',
+            'list_applications',
+            'get_dashboard_stats',
+            'review_application',
         ], $toolNames);
 
         $callOk = handleMcpJsonRpcRequest([
@@ -87,5 +91,24 @@ final class McpRpcHelperTest extends TestCase
 
         $this->assertTrue($callErr['body']['result']['isError']);
         $this->assertStringContainsString('Tool execution failed', $callErr['body']['result']['content'][0]['text']);
+        $this->assertSame('tool_execution_failed', $callErr['body']['result']['error']['code'] ?? null);
+
+        // Authored validation errors surface as actionable hints with a stable code.
+        $invalidExecutor = static function (string $name, array $args): array {
+            throw new \InvalidArgumentException('Provide union_id or union_code.');
+        };
+        $callInvalid = handleMcpJsonRpcRequest([
+            'jsonrpc' => '2.0',
+            'id' => 5,
+            'method' => 'tools/call',
+            'params' => [
+                'name' => 'get_union_details',
+                'arguments' => [],
+            ],
+        ], $invalidExecutor);
+
+        $this->assertTrue($callInvalid['body']['result']['isError']);
+        $this->assertStringContainsString('Invalid arguments: Provide union_id or union_code.', $callInvalid['body']['result']['content'][0]['text']);
+        $this->assertSame('invalid_arguments', $callInvalid['body']['result']['error']['code'] ?? null);
     }
 }

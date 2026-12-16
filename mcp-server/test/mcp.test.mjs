@@ -171,7 +171,7 @@ test('Remote MCP HTTP server refuses to start without a strong auth token', asyn
   );
 });
 
-test('Remote MCP HTTP server enforces auth and exposes all 4 tools', async () => {
+test('Remote MCP HTTP server enforces auth and exposes the full tool parity set', async () => {
   const port = 3199;
   const serverAuthToken = 'test-mcp-server-auth-token-32chars-minimum';
   const child = await startMcpHttpProcess(port, {
@@ -251,6 +251,15 @@ test('Remote MCP HTTP server enforces auth and exposes all 4 tools', async () =>
     assert.match(toolsText, /submit_certificate_application/);
     assert.match(toolsText, /check_application_status/);
     assert.match(toolsText, /get_certificate_download_link/);
+    assert.match(toolsText, /list_unions/);
+    assert.match(toolsText, /resolve_union_from_address/);
+    assert.match(toolsText, /submit_warish_application/);
+    assert.match(toolsText, /get_application_details/);
+    assert.match(toolsText, /list_applications_by_identifier/);
+    assert.match(toolsText, /get_union_details/);
+    assert.match(toolsText, /list_applications/);
+    assert.match(toolsText, /get_dashboard_stats/);
+    assert.match(toolsText, /review_application/);
   } finally {
     child.kill();
   }

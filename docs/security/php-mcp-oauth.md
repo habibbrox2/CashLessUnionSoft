@@ -29,6 +29,10 @@ This change replaces stateless authorization-code and refresh-token grants with 
 - MCP base URL falls back to `APP_URL` (no `HTTP_HOST` trust by default) to avoid host-header injection.
 - `MCP_SIGNING_SECRET` must be >= 32 characters; fallback to `MCP_API_TOKEN` is disabled if shorter.
 - MCP tool `submit_certificate_application` validates `certificate_type` against registered certificate types.
+- MCP routes are rate-limited per IP (default 120 requests/minute; file-based counters, fail-open when storage is unwritable) and answer over the limit with `429` plus a `Retry-After` header.
+- `/mcp` request bodies are capped at 256 KB; larger bodies receive `413`.
+- Tool failures use a stable error taxonomy: `invalid_arguments` (authored validation hints) versus `tool_execution_failed` (sanitized, details logged server-side only).
+- Every tool invocation is audit-logged server-side (`MCP_AUDIT`: tool name, actor mode, duration, outcome class — never arguments). The `review_application` tool persists its reason/notes to the existing `application_approvals` audit trail.
 - The five REST routes re-landed on `main` (PR #30: `/api/mcp/unions`, `/api/mcp/unions/resolve`, `/api/mcp/applications/warish/apply`, `/api/mcp/applications/details`, `/api/mcp/applications/search`) also enforce `requireMcpAuth(null, true)`; the MCP tool registry exposes 12 tools and its order is asserted in `tests/Unit/McpRpcHelperTest.php`.
 
 ## Rollback
