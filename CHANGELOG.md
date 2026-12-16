@@ -1,3 +1,22 @@
+# Changelog
+
+## 1.2.1 (2026-12-17)
+
+* MCP: all `/mcp` and `/api/mcp/*` routes now enforce superadmin-only access (`requireMcpAuth(..., true)`); session MCP tokens are issued only to logged-in superadmins (`role_id <= 1`); `/mcp/token` returns 401/403 before disclosing tokens (PR #29).
+* MCP OAuth hardening: DCR redirect-URI validation + stale-client cleanup, consent page client info, `Cache-Control: no-store`/`Pragma: no-cache` on all MCP/OAuth JSON responses, `APP_URL` base-URL fallback, sanitized tool errors, `certificate_type` whitelist, `extra_data` JSON normalization, `MCP_SIGNING_SECRET` >= 32 chars, `Content-Type: application/json` validation on `/mcp` (PR #29).
+* MCP: five new tools — `list_unions`, `resolve_union_from_address`, `submit_warish_application`, `get_application_details`, `list_applications_by_identifier` (12-tool registry) (PR #30).
+* CI: PHPUnit unit tests run on every push/PR (PR #29).
+
+## 1.2.0 (2026-12-05)
+
+* Security audit remediations (auth/RBAC/union scoping, CSRF, upload validation, SSRF, TLS, session timeout, error sanitization).
+* Unions module upgrade (additional fields, logo/stamp uploads, cascading multi-filter `/unions` page).
+* Frontend bug fixes, XSS hardening, and WCAG accessibility improvements.
+
+---
+
+*The entries below are inherited from a vendored dependency (KnpLabs/snappy) and are retained for history.*
+
 ## 1.1.0
 
 * Add bypass-proxy-for option added in 0.12.3 (see [#302](https://github.com/KnpLabs/snappy/pull/302))
