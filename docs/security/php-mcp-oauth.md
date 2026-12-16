@@ -29,6 +29,7 @@ This change replaces stateless authorization-code and refresh-token grants with 
 - MCP base URL falls back to `APP_URL` (no `HTTP_HOST` trust by default) to avoid host-header injection.
 - `MCP_SIGNING_SECRET` must be >= 32 characters; fallback to `MCP_API_TOKEN` is disabled if shorter.
 - MCP tool `submit_certificate_application` validates `certificate_type` against registered certificate types.
+- The five REST routes re-landed on `main` (PR #30: `/api/mcp/unions`, `/api/mcp/unions/resolve`, `/api/mcp/applications/warish/apply`, `/api/mcp/applications/details`, `/api/mcp/applications/search`) also enforce `requireMcpAuth(null, true)`; the MCP tool registry exposes 12 tools and its order is asserted in `tests/Unit/McpRpcHelperTest.php`.
 
 ## Rollback
 

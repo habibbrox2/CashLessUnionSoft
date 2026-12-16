@@ -22,6 +22,7 @@
 - 🔒 **Security Hardening** — Enforced authentication, RBAC, and union scoping across application, birth, user, and settings endpoints; restricted permission mutations to Superadmin; enforced 30-minute session inactivity timeout in `AuthService`; removed unsigned CSRF cookie fallback; added SSRF protection in `GeoService`, server-side MIME/image validation for uploads, TLS verification in BDRIS requests, and sanitized error responses.
 - 🧩 **Unions Management Upgrade** — Added `established_year`, `address_bn`, `address_en`, `latitude`/`longitude` (with Google Maps preview), `union_logo` & `union_stamp_logo` uploads, `is_active`, and `remarks` fields; upgraded `/unions` with multi-criteria filtering (cascading division/district/upazila, status, ward count, expanded search, active filter chips, and preserved pagination).
 - 🎨 **Frontend & Accessibility (a11y) Polish** — Fixed `application_lists.twig` non-superadmin filter crash, `layout.twig` wrapper closure, `public.twig` `new-voter` lookup, duplicate `sweetAlert.twig` includes, and `|raw`/DOM XSS vectors; added skip links, keyboard navigation, `alt`/`aria-label` attributes, and `rel="noopener noreferrer"`.
+- 🔌 **MCP (Model Context Protocol) Integration** — Superadmin-only `/mcp` JSON-RPC endpoint, `/api/mcp/*` REST API, and OAuth 2.1 (PKCE + dynamic client registration) for ChatGPT/Gemini connectors; 12 tools including union lookup/address resolution, warish (succession) applications, and application search; audit-hardened (Cache-Control no-store, host-header defense, sanitized errors, `certificate_type` whitelist, signed short-TTL download links). See [MCP Setup Guide (বাংলা)](docs/MCP_SETUP_GUIDE.md) and [OAuth security notes](docs/security/php-mcp-oauth.md).
 
 ## 🔧 Technology Stack
 
@@ -122,6 +123,10 @@ chmod 644 public/index.php
 - **[QUICK_START.md](QUICK_START.md)** - Detailed setup instructions
 - **[AUDIT_AND_REPAIR_REPORT.md](AUDIT_AND_REPAIR_REPORT.md)** - Database audit findings
 - **[TRADE_LICENSE_EXPIRY_FEATURE.md](TRADE_LICENSE_EXPIRY_FEATURE.md)** - Trade license validation
+- **[docs/MCP_SETUP_GUIDE.md](docs/MCP_SETUP_GUIDE.md)** - MCP server setup and ChatGPT/Gemini connection (বাংলা)
+- **[docs/security/php-mcp-oauth.md](docs/security/php-mcp-oauth.md)** - MCP OAuth 2.1 security properties and rollout
+- **[docs/decisions/](docs/decisions/)** - Architecture decision records (e.g. superadmin-only MCP access)
+- **[mcp-server/README.md](mcp-server/README.md)** - Node.js Remote MCP server (Streamable HTTP + stdio)
 
 ## 🗄️ Database Structure
 
@@ -223,6 +228,12 @@ Contributions are welcome! Please follow these steps:
 
 ## 📝 Changelog
 
+### Version 1.2.1 (December 17, 2026)
+- 🔒 MCP superadmin-only access: all `/mcp` and `/api/mcp/*` routes enforce `requireMcpAuth(..., true)`; session MCP tokens only for logged-in superadmins (PR #29)
+- 🔐 MCP OAuth audit hardening (DCR redirect validation, consent client info, Cache-Control, host-header defense, sanitized errors, signing-secret minimum, Content-Type validation) (PR #29)
+- 🧩 Five new MCP tools: `list_unions`, `resolve_union_from_address`, `submit_warish_application`, `get_application_details`, `list_applications_by_identifier` (PR #30)
+-  CI runs PHPUnit unit tests on every push/PR (PR #29)
+
 ### Version 1.2.0 (December 2026)
 - 🔒 Security audit remediations (auth/RBAC/union scoping, CSRF, upload validation, SSRF, TLS, session timeout, error sanitization)
 - 🧩 Unions module upgrade (additional fields, logo/stamp uploads, cascading multi-filter `/unions` page, and `2026_12_05_upgrade_unions_fields.sql`)
@@ -261,7 +272,7 @@ This project is licensed under the MIT License. See LICENSE file for details.
 
 ---
 
-**Last Updated**: December 5, 2026  
+**Last Updated**: December 17, 2026  
 **Maintained By**: Hr Habib Brox  
 **Repository**: https://github.com/habibbrox2/CashLessUnionSoft
 
