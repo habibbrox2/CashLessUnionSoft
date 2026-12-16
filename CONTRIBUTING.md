@@ -1,85 +1,69 @@
+# Contributing to CashLessUnionSoft
 
-# Thanks for contributing!
-
-:+1: First of all, thanks for contributing! The team is happy to help if you
-have any questions. Have a look to this contributing guide and also to the
-[FAQ section](https://github.com/KnpLabs/snappy/blob/master/doc/faq.md). :feet:
-The following is a set of guidelines for contributing to Snappy, which is hosted
-by the [KNP Labs Organization](https://github.com/KnpLabs) on GitHub. These are
-mostly guidelines, not rules. Use your best judgment, and feel free to propose
-changes to this document opening a pull request. :shipit:
+Thanks for your interest in contributing! This guide describes how to set up,
+test, and submit changes to this Local Government digital-union system.
 
 ## Code of Conduct
 
-This project and everyone participating in it is governed by the following
-[Code of Conduct](https://github.com/KnpLabs/snappy/blob/master/CODE_OF_CONDUCT.md).
-By participating, you are expected to uphold this code.
+Please be respectful and constructive in issues and pull requests.
 
-## Reporting a bug
+## Getting started
 
-#### Before submitting a bug
-- Verify that you are using the latest Snappy version;
-- Double-check the [documentation](https://github.com/KnpLabs/snappy/blob/master/README.md)
-and the [FAQ section](https://github.com/KnpLabs/snappy/blob/master/doc/faq.md)
-to see if you're not misusing the library;
-- Check if the issue is a Snappy issue and not a wkhtmltopdf issue (see [how to](#how-to-verify-if-the-issue-is-a-snappy-issue));
-- Check if the issue has already been reported. If it has and the issue is still
-open, add a comment to the existing issue instead of opening a new one.
+1. Fork the repository and clone your fork.
+2. `composer install`
+3. `cp .env.example .env` and fill in your local database credentials and `APP_URL`.
+4. Import the schema and apply migrations:
+   ```bash
+   mysql -u root -p cashless_lgdhaka < database/tdhuedhn_lgdhaka.sql
+   mysql -u root -p cashless_lgdhaka < database/migrations/2026_12_05_upgrade_unions_fields.sql
+   mysql -u root -p cashless_lgdhaka < database/migrations/20261206_create_mcp_oauth_tables.sql
+   mysql -u root -p cashless_lgdhaka < database/migrations/2026_12_08_add_applications_indexes.sql
+   ```
+5. Run locally: `php -S 127.0.0.1:8000 -t public`
+6. Optional (Node MCP server): `cd mcp-server && npm install && npm run build`
 
-##### How to verify if the issue is a Snappy issue
-In order to verify that the issue is a Snappy issue and not a wkhtmltopdf issue,
-simply copy paste the command displayed in the error message in your command prompt.
-If the same error appears on the command line, then it's a wkhtmltopdf issue and
-you'll have more chance to resolve your issue [there](https://github.com/wkhtmltopdf/wkhtmltopdf/issues).
+## Branches and pull requests
 
-#### How to submit a (good) bug report
-To report a Snappy bug please open a [GitHub issue](https://github.com/KnpLabs/snappy/issues)
-following the rules below.
+- Branch from `main` (e.g. `feat/...`, `fix/...`, `docs/...`).
+- Do not push directly to `main`; open a pull request and let CI pass
+  (`.github/workflows/ci.yml` lints PHP, scans for debug code, guards against
+  accidental `.env` files, builds/tests `mcp-server`, and runs PHPUnit unit
+  tests).
+- Keep commits focused; use the repo's prefixes: `feat:`, `fix:`, `docs:`,
+  `ci:`, `chore:`, `refactor:`, `test:`, `design:`.
 
-- Use a clear and descriptive title for the issue to identify the problem;
-- Describe the steps needed to reproduce the bug including a code example when
-possible;
-- Give as much detail as possible about your environment (OS, PHP version,
-Snappy configuration, ...);
+## Tests
 
-## Suggesting enhancements
+```bash
+# Unit tests (no database required; DB-dependent tests skip)
+vendor/bin/phpunit --bootstrap tests/bootstrap.php tests/Unit/
 
-To suggest Snappy enhancements please open a [GitHub issue](https://github.com/KnpLabs/snappy/issues)
-following the rules below.
+# Integration tests (require a MySQL test database)
+vendor/bin/phpunit --bootstrap tests/bootstrap.php tests/Integration/
 
-- Use a clear and descriptive title for the issue to identify the problem;
-- Provide a step-by-step description of the suggested enhancement in as many
-details as possible;
-- Explain why this enhancement would be useful with one or more use cases;
+# Lint
+php -l path/to/file.php
 
-## Contributing to the code
-
-A pull request, is the best way to provide a bug fix or to propose enhancements to Snappy.
-
-When submitting a pull request please be sure to follow the same rules described
-above in [Reporting a bug](#reporting-a-bug) and [Suggesting enhancements](suggesting-enhancements)
-sections depending on the nature of your change.
-
-> Before starting to work on a large change please open an issue to ask the
-maintainers if they are fine with it (no one likes to work for nothing!).
-
-1. Fork the repository
-2. Once the repository has been forked clone it locally
+# Node MCP server
+cd mcp-server && npm run build && npm test
 ```
-git clone git@github.com:USERNAME/snappy.git
-```
-3. Create a new branch
-```
-git checkout -b BRANCH_NAME master
-```
-4. Code!!!
-5. Add/Update tests (if needed)
-6. Update documentation (if needed)
-7. Run the tests and make sure that they are passing
-```
-composer unit-tests
-composer static-analysis
-```
-8. Squash your commits
-9. Rebase your branch on master and fix merge conflicts
-10. Open the pull request
+
+DB-backed tests use `TEST_DB_HOST` / `MCP_TEST_DB_HOST`; they are skipped when
+unset.
+
+## Documentation
+
+- Keep `docs/development-log.md` current with a concise entry for substantial
+  work (summary, changed areas, decisions, validation commands, follow-up).
+- Record meaningful decisions in `docs/decisions/` (see the template).
+- Update `docs/architecture.md` after structural changes.
+- User-facing MCP setup documentation is maintained in Bengali in
+  `docs/MCP_SETUP_GUIDE.md`.
+
+## Security constraints (must not regress)
+
+- MCP access is **superadmin-only**; every `/mcp` and `/api/mcp/*` route calls
+  `requireMcpAuth(..., true)`. See `docs/decisions/20261217-mcp-superadmin-only.md`.
+- Never commit `.env`, tokens, service-account JSON, or personal data.
+- Sanitize error messages returned to API/MCP clients; log details server-side.
+- Follow CSRF, RBAC, and union-scoping conventions already present in the code.
