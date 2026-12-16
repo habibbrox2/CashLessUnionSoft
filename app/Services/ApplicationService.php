@@ -133,6 +133,36 @@ class ApplicationService
         return $this->unionModel->getAllUnions();
     }
 
+    public function getUnionDirectory(): array
+    {
+        if ($this->unionModel === null) {
+            $this->unionModel = new UnionModel($this->mysqli);
+        }
+        return $this->unionModel->getUnionDirectory();
+    }
+
+    /**
+     * Get geographic areas (divisions/districts/upazilas) with union counts and coordinates.
+     */
+    public function getGeoAreas(): array
+    {
+        if ($this->unionModel === null) {
+            $this->unionModel = new UnionModel($this->mysqli);
+        }
+        return $this->unionModel->getGeoAreas();
+    }
+
+    /**
+     * Fetch all address records
+     */
+    public function getAllAddresses(): array
+    {
+        if ($this->addressModel === null) {
+            $this->addressModel = new \App\Models\AddressModel($this->mysqli);
+        }
+        return $this->addressModel->getAllAddresses();
+    }
+
     /**
      * Get union info (code + data)
      */
@@ -871,7 +901,7 @@ class ApplicationService
             }
         }
 
-        // --- Sanitise extra_data ---
+        // --- Sanitise extra_data (normalize to JSON string) ---
         $extra_data = $post['extra_data'] ?? '{}';
         if (is_string($extra_data)) {
             $extra_data = trim($extra_data);
@@ -879,9 +909,11 @@ class ApplicationService
                 $extra_data = '{}';
             } else {
                 $decoded = json_decode($extra_data, true);
-                $extra_data = (json_last_error() === JSON_ERROR_NONE)
-                    ? json_encode($decoded, JSON_UNESCAPED_UNICODE)
-                    : '{}';
+                if (json_last_error() !== JSON_ERROR_NONE) {
+                    $extra_data = '{}';
+                } else {
+                    $extra_data = json_encode($decoded, JSON_UNESCAPED_UNICODE);
+                }
             }
         } elseif (is_array($extra_data)) {
             $extra_data = json_encode($extra_data, JSON_UNESCAPED_UNICODE);

@@ -88,3 +88,6 @@ jobs:
 
       - name: Report working tree status
         run: git status --short
+
+      - name: Run PHPUnit unit tests (no DB)
+        run: vendor/bin/phpunit --bootstrap tests/bootstrap.php tests/Unit/McpAuthHelperTest.php tests/Unit/McpOAuthServiceTest.php tests/Unit/McpRpcHelperTest.php tests/Unit/AuthManagerLoginBugTest.php tests/Unit/LoginServiceTest.php

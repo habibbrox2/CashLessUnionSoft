@@ -21,6 +21,14 @@ This change replaces stateless authorization-code and refresh-token grants with 
 - Authorization-code consumption and refresh-token rotation use InnoDB transactions and row locks.
 - Refresh-token rotation atomically invalidates the previous token and stores its replacement.
 - Access tokens remain short-lived HMAC-signed bearer tokens.
+- All MCP routes enforce superadmin access (`requireMcpAuth(..., true)`); session MCP tokens are issued only to logged-in superadmins (`role_id <= 1`). `MCP_API_TOKEN` is a trusted deployment-level operator secret and is treated as superadmin-equivalent, including OAuth access tokens minted through that consent flow.
+- DCR (`/oauth/register`) validates redirect URIs and runs best-effort cleanup of stale client rows (24h old with no codes/tokens).
+- OAuth consent page displays client name and redirect host before prompting for `MCP_API_TOKEN`.
+- All MCP/OAuth JSON responses set `Cache-Control: no-store, no-cache, must-revalidate, max-age=0` and `Pragma: no-cache`.
+- `/mcp` endpoint validates `Content-Type: application/json` and sanitizes exception messages returned to clients.
+- MCP base URL falls back to `APP_URL` (no `HTTP_HOST` trust by default) to avoid host-header injection.
+- `MCP_SIGNING_SECRET` must be >= 32 characters; fallback to `MCP_API_TOKEN` is disabled if shorter.
+- MCP tool `submit_certificate_application` validates `certificate_type` against registered certificate types.
 
 ## Rollback
 

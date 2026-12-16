@@ -14,6 +14,33 @@ if (!function_exists('getMcpToolDefinitions')) {
     {
         return [
             [
+                'name' => 'list_unions_with_addresses',
+                'description' => 'List unions with their names, administrative areas, addresses, postcode, ward count, contact details, and coordinates.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => (object)[],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
+                'name' => 'get_geo_addresses',
+                'description' => 'List geographic areas (divisions, districts, upazilas) with union counts and representative coordinates for MCP clients.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => (object)[],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
+                'name' => 'list_addresses',
+                'description' => 'List all address records with village, post office, upazila, union, and district details.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => (object)[],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
                 'name' => 'get_certificate_types',
                 'description' => 'List all available Union Parishad certificate types (e.g., nagorik, trade, warish, character) and their Bangla/English names.',
                 'inputSchema' => [
@@ -215,13 +242,15 @@ if (!function_exists('handleMcpJsonRpcRequest')) {
                         ]),
                     ];
                 } catch (\Throwable $e) {
+                    // Log full error internally, return sanitized message to client
+                    error_log('MCP tool call error [' . $toolName . ']: ' . $e->getMessage());
                     return [
                         'httpStatus' => 200,
                         'body' => mcpJsonRpcResult($id, [
                             'content' => [
                                 [
                                     'type' => 'text',
-                                    'text' => 'Error: ' . $e->getMessage(),
+                                    'text' => 'Tool execution failed.',
                                 ],
                             ],
                             'isError' => true,

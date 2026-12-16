@@ -188,25 +188,55 @@ if (!function_exists('verifyMcpToken')) {
     }
 }
 
+if (!function_exists('isMcpSessionSuperadmin')) {
+    /**
+     * Whether the current PHP session belongs to a logged-in superadmin (role_id <= 1).
+     */
+    function isMcpSessionSuperadmin(): bool
+    {
+        return !empty($_SESSION['logged_in'])
+            && isset($_SESSION['role_id'])
+            && (int)$_SESSION['role_id'] <= 1;
+    }
+}
+
 if (!function_exists('requireMcpAuth')) {
     /**
      * Enforce Bearer token authentication for /mcp and /api/mcp/* routes.
+     *
+     * MCP access is superadmin-only. MCP_API_TOKEN is a deployment-level shared
+     * secret provisioned by operators and is treated as a superadmin-equivalent
+     * credential (including OAuth access tokens minted through that consent flow).
+     * Session-based MCP tokens are only accepted for logged-in superadmin sessions.
      */
-    function requireMcpAuth(?string $resourceMetadataUrl = null): void
+    function requireMcpAuth(?string $resourceMetadataUrl = null, bool $requireSuperadmin = false): void
     {
         $expected = getMcpEnvValue('MCP_API_TOKEN');
-        if ($expected === '') {
-            respondError('MCP API token is not configured on the server.', 503);
+        if ($expected !== '') {
+            // Trusted deployment-level exception: the operator-provisioned env token
+            // (and OAuth access tokens derived from it) grants superadmin-equivalent MCP access.
+            if (!verifyMcpToken(null, $expected)) {
+                if ($resourceMetadataUrl !== null && $resourceMetadataUrl !== '') {
+                    header('WWW-Authenticate: Bearer resource_metadata="' . $resourceMetadataUrl . '"');
+                } else {
+                    header('WWW-Authenticate: Bearer');
+                }
+                respondError('Unauthorized: Invalid or missing MCP API token.', 401);
+            }
+            return;
         }
 
-        if (!verifyMcpToken(null, $expected)) {
-            if ($resourceMetadataUrl !== null && $resourceMetadataUrl !== '') {
-                header('WWW-Authenticate: Bearer resource_metadata="' . $resourceMetadataUrl . '"');
-            } else {
-                header('WWW-Authenticate: Bearer');
+        // No env token — try session-based token
+        $sessionToken = $_SESSION['mcp_access_token'] ?? '';
+        if ($sessionToken !== '' && verifyMcpToken($sessionToken, null, getMcpSigningSecret())) {
+            if ($requireSuperadmin && !isMcpSessionSuperadmin()) {
+                respondError('Superadmin privilege required.', 403);
+                exit;
             }
-            respondError('Unauthorized: Invalid or missing MCP API token.', 401);
+            return;
         }
+
+        respondError('Unauthorized: Invalid or missing MCP API token.', 401);
     }
 }
 
@@ -225,7 +255,13 @@ if (!function_exists('getMcpSigningSecret')) {
             return $secret;
         }
 
-        return getMcpEnvValue('MCP_API_TOKEN');
+        $fallback = getMcpEnvValue('MCP_API_TOKEN');
+        if ($fallback !== '' && strlen($fallback) >= 32) {
+            return $fallback;
+        }
+
+        // Fallback disabled: short or missing signing secret weakens HMAC.
+        return '';
     }
 }
 

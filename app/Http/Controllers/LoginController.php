@@ -104,7 +104,7 @@ $router->get('/logout', function () use ($auth) {
 | POST : Login Handle
 |--------------------------------------------------------------------------
 */
-$router->post('/login', function () use ($loginService) {
+$router->post('/login', function () use ($loginService, $auth) {
     $result = $loginService->handleLogin($_POST);
 
     if ($loginService->isAjaxRequest()) {
@@ -117,6 +117,34 @@ $router->post('/login', function () use ($loginService) {
     }
 
     if ($result['success']) {
+        // Issue an MCP access token only to superadmin sessions (role_id <= 1).
+        if (isMcpSessionSuperadmin()) {
+            $userData = $auth->getUserData();
+            $now = time();
+            $accessToken = createSignedMcpPayload([
+                'typ' => 'access',
+                'cid' => 'mcp_user_' . $userData['user_id'],
+                'scp' => 'mcp:tools',
+                'iat' => $now,
+                'exp' => $now + 3600, // 1 hour TTL
+            ], getMcpSigningSecret());
+
+            if ($accessToken !== '') {
+                $_SESSION['mcp_access_token'] = $accessToken;
+                $_SESSION['mcp_refresh_token'] = mcpBase64UrlEncode(random_bytes(32));
+                $_SESSION['mcp_client_id'] = 'mcp_user_' . $userData['user_id'];
+                $_SESSION['mcp_scopes'] = 'mcp:tools';
+            }
+        } else {
+            // Non-superadmin sessions must never retain an MCP access token.
+            unset(
+                $_SESSION['mcp_access_token'],
+                $_SESSION['mcp_refresh_token'],
+                $_SESSION['mcp_client_id'],
+                $_SESSION['mcp_scopes']
+            );
+        }
+
         unset($_SESSION['redirect_after_login']);
         successAlert('সফল', 'লগইন সফল হয়েছে। রিডাইরেক্ট করা হচ্ছে...');
         header("Location: " . $result['redirect']);
