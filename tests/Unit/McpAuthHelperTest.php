@@ -42,11 +42,16 @@ final class McpAuthHelperTest extends TestCase
         $_SESSION = [];
         $this->assertFalse(isMcpSessionSuperadmin());
 
+        // Administrator (role_id 2) is allowed for MCP OAuth/session access (policy updated by user request).
         $_SESSION = ['logged_in' => true, 'role_id' => 2];
-        $this->assertFalse(isMcpSessionSuperadmin());
+        $this->assertTrue(isMcpSessionSuperadmin());
 
         $_SESSION = ['logged_in' => true, 'role_id' => '1'];
         $this->assertTrue(isMcpSessionSuperadmin());
+
+        // Non-admin role must not be allowed.
+        $_SESSION = ['logged_in' => true, 'role_id' => 3];
+        $this->assertFalse(isMcpSessionSuperadmin());
 
         $_SESSION = ['role_id' => 1];
         $this->assertFalse(isMcpSessionSuperadmin());
