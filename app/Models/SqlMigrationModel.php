@@ -73,28 +73,10 @@ class SqlMigrationModel
     /** Check if query is dangerous (destructive DDL/DML needing a backup) */
     public function isDangerousQuery(string $query): bool
     {
-        return preg_match(
-            // DROP TABLE, DROP DATABASE (with optional IF EXISTS)
-            '/\bDROP\s+(?:TABLE|DATABASE)(?:\s+IF\s+EXISTS)?\b/i'
-            // TRUNCATE TABLE
-            | '\bTRUNCATE\s+TABLE\b/i'
-            // DELETE FROM (with optional table name)
-            | '\bDELETE\s+(?:FROM)?\s*(?:`?[a-zA-Z0-9_]+\`\s*)?FROM\b/i'
-            // ALTER TABLE ... DROP column (structure change)
-            | '\bALTER\s+TABLE\b/i'
-            // RENAME TABLE (structure change)
-            | '\bRENAME\s+TABLE\b/i'
-            // bulk UPDATE without WHERE clause (mass update - very risky)
-            | '\bUPDATE\b\s+`?[a-zA-Z0-9_]+\?(?:\s+SET[^;]*)?\s*WHERE\s*0\b/i'
-            // TRUNCATE with no table specified (destroys entire table)
-            | '\bTRUNCATE\b/i'
-            // DELETE without FROM (affects current table in some contexts)
-            | '\bDELETE\b/i'
-            // CREATE TABLE ... IF NOT EXISTS (can be problematic if partial)
-            | '\bCREATE\s+\`?[a-zA-Z0-9_]+\`?/i'
-            // DROP DATABASE
-            | '\bDROP\s+DATABASE\b/i'
-        ) !== 0;
+        return (bool) preg_match(
+            '/\\b(?:DROP\\s+(?:TABLE|DATABASE)(?:\\s+IF\\s+EXISTS)?|TRUNCATE\\b|ALTER\\s+TABLE\\b|RENAME\\s+TABLE\\b|DELETE\\b|UPDATE\\b)\\b/i',
+            $query
+        );
     }
 
     /** Extract table name from SQL query */
