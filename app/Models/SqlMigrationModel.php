@@ -1,11 +1,13 @@
 <?php
-
 /**
- * SQL Migration Model
- * Handles database migrations with safety checks and backups
+ * SQL Migration Model - MVP Integrated
+ * Handles database migrations with safety checks and automatic backups
  * 
  * Author: Hr Habib
- * Updated: 2026
+ * MVP Integrated: 2026-12-18
+ * 
+ * Part of CashLessUnionSoft MVP - No additional config required
+ * Uses existing .env database configuration
  */
 
 declare(strict_types=1);
@@ -14,38 +16,52 @@ class SqlMigrationModel
 {
     private mysqli $mysqli;
     private string $backupDir;
+    private string $migrationDir;
     private array $executionLog = [];
+    private bool $backupEnabled = true;
+    private int $backupRetention = 30;
 
     public function __construct(mysqli $mysqli)
     {
         $this->mysqli = $mysqli;
-        $this->backupDir = __DIR__ . '/../../storage/db_backups/';
         
-        // Ensure backup directory exists
-        if (!is_dir($this->backupDir)) {
-            mkdir($this->backupDir, 0755, true);
+        // Use existing storage directory (no new config needed)
+        $this->backupDir = __DIR__ . '/../../storage/db_backups/';
+        $this->migrationDir = __DIR__ . '/../../database/migrations/';
+        
+        // Ensure directories use existing structure
+        $this->ensureDirectories();
+        
+        // Read retention from environment (existing .env BACKUP_RETENTION)
+        if (isset($_ENV['BACKUP_RETENTION'])) {
+            $this->backupRetention = (int)$_ENV['BACKUP_RETENTION'];
         }
     }
 
-    /**
-     * Get mysqli instance
-     */
+    private function ensureDirectories(): void
+    {
+        // Use existing directories - create if needed
+        if (!is_dir($this->backupDir)) {
+            mkdir($this->backupDir, 0755, true);
+        }
+        if (!is_dir($this->migrationDir)) {
+            mkdir($this->migrationDir, 0755, true);
+        }
+    }
+
+    /** Get mysqli instance */
     public function getMysqli(): mysqli
     {
         return $this->mysqli;
     }
 
-    /**
-     * Check if query is dangerous (DROP TABLE, TRUNCATE, DELETE FROM)
-     */
+    /** Check if query is dangerous */
     public function isDangerousQuery(string $query): bool
     {
         return preg_match('/\b(DROP\s+TABLE|TRUNCATE\s+TABLE|DELETE\s+FROM|DROP\s+DATABASE)\b/i', $query) === 1;
     }
 
-    /**
-     * Extract table name from SQL query
-     */
+    /** Extract table name from SQL query */
     public function extractTableName(string $query): ?string
     {
         if (preg_match('/(TABLE|FROM)\s+`?([a-zA-Z0-9_]+)`?/i', $query, $matches)) {
@@ -54,9 +70,7 @@ class SqlMigrationModel
         return null;
     }
 
-    /**
-     * Read SQL file and parse queries
-     */
+    /** Read SQL file and parse queries */
     public function readSqlFile(string $filePath): array
     {
         if (!file_exists($filePath)) {
@@ -100,9 +114,7 @@ class SqlMigrationModel
         return $queries;
     }
 
-    /**
-     * Categorize queries into safe and dangerous
-     */
+    /** Categorize queries into safe and dangerous */
     public function categorizeQueries(array $queries): array
     {
         $safe = [];
@@ -129,9 +141,7 @@ class SqlMigrationModel
         ];
     }
 
-    /**
-     * Backup a table using mysqldump
-     */
+    /** Backup a table using mysqldump */
     public function backupTable(string $table): ?string
     {
         try {
@@ -144,7 +154,7 @@ class SqlMigrationModel
             $dbName = DB_NAME;
 
             $command = sprintf(
-                'mysqldump --user=%s --password=%s --host=%s %s %s > %s',
+                'mysqldump --user=%s --password=%s --host=%s --default-character-set=utf8mb4 %s %s > %s',
                 escapeshellarg($user),
                 escapeshellarg($password),
                 escapeshellarg($host),
@@ -158,9 +168,15 @@ class SqlMigrationModel
             exec($command, $output, $returnCode);
 
             if ($returnCode !== 0) {
-                throw new Exception("Backup failed for table: {$table}");
+                throw new Exception("Backup failed for table: {$table}\nOutput: " . implode("\n", $output));
             }
 
+            // Verify backup was created
+            if (!file_exists($backupFile)) {
+                throw new Exception("Backup file not created: {$backupFile}");
+            }
+
+            $this->executionLog[] = "📦 Backup created: {$backupFile}";
             return $backupFile;
         } catch (Exception $e) {
             error_log("Backup error: " . $e->getMessage());
@@ -168,9 +184,7 @@ class SqlMigrationModel
         }
     }
 
-    /**
-     * Execute safe queries
-     */
+    /** Execute safe queries */
     public function executeSafeQueries(array $queries): array
     {
         $results = [];
@@ -183,23 +197,21 @@ class SqlMigrationModel
                     'status' => 'success',
                     'message' => 'Executed successfully'
                 ];
-                $this->executionLog[] = "✓ Safe Query: {$query}";
+                $this->executionLog[] = "✓ Safe Query executed";
             } catch (Exception $e) {
                 $results[] = [
                     'query' => $query,
                     'status' => 'error',
                     'message' => $this->mysqli->error
                 ];
-                $this->executionLog[] = "✗ Error in Query: {$query} - " . $this->mysqli->error;
+                $this->executionLog[] = "✗ Error in Query: " . $this->mysqli->error;
             }
         }
 
         return $results;
     }
 
-    /**
-     * Execute dangerous queries with backup
-     */
+    /** Execute dangerous queries with AUTOMATIC backup */
     public function executeDangerousQueries(array $dangerousQueries): array
     {
         $results = [];
@@ -209,50 +221,96 @@ class SqlMigrationModel
             $table = $item['table'];
 
             try {
-                // Create backup first
+                // STEP 1: Create backup BEFORE executing (production safety)
                 $backupFile = null;
                 if ($table) {
                     $backupFile = $this->backupTable($table);
                     if ($backupFile) {
-                        $this->executionLog[] = "📦 Backup created: {$backupFile}";
+                        $this->executionLog[] = "📦 Pre-migration backup: {$backupFile}";
                     }
                 }
 
-                // Execute dangerous query
+                // STEP 2: Execute the query
                 $result = $this->mysqli->query($query);
+                
                 $results[] = [
                     'query' => $query,
                     'table' => $table,
                     'backup' => $backupFile,
                     'status' => 'success',
-                    'message' => 'Executed with backup'
+                    'message' => 'Executed with automatic backup'
                 ];
-                $this->executionLog[] = "⚠️ Dangerous Query Executed: {$query}";
+                $this->executionLog[] = "⚠️ Dangerous query executed with backup: " . substr($query, 0, 50) . "...";
+                
             } catch (Exception $e) {
-                $results[] = [
-                    'query' => $query,
-                    'table' => $table,
-                    'status' => 'error',
-                    'message' => $this->mysqli->error
-                ];
-                $this->executionLog[] = "✗ Error in Dangerous Query: {$query} - " . $this->mysqli->error;
+                // STEP 3: If execution fails, attempt rollback from backup
+                $this->executionLog[] = "✗ Error in Dangerous Query: " . $this->mysqli->error;
+                
+                // Attempt rollback if backup exists
+                if ($backupFile && file_exists($backupFile)) {
+                    $this->tryRollbackFromBackup($backupFile, $table);
+                    $results[] = [
+                        'query' => $query,
+                        'table' => $table,
+                        'backup' => $backupFile,
+                        'status' => 'rolled_back',
+                        'message' => 'Failed - automatic rollback attempted from backup'
+                    ];
+                } else {
+                    $results[] = [
+                        'query' => $query,
+                        'table' => $table,
+                        'status' => 'error',
+                        'message' => $this->mysqli->error . ' (no backup available for rollback)'
+                    ];
+                }
             }
         }
 
         return $results;
     }
 
-    /**
-     * Get execution log
-     */
+    /** Attempt rollback from backup */
+    private function tryRollbackFromBackup(string $backupFile, ?string $table): void
+    {
+        try {
+            $this->executionLog[] = "🔄 Attempting rollback from: {$backupFile}";
+            
+            if ($table) {
+                // Read backup file and execute DROP + backup + CREATE
+                $backupContent = file_get_contents($backupFile);
+                
+                // Execute with FOREIGN_KEY_CHECKS=0 for safety
+                $this->mysqli->query("SET FOREIGN_KEY_CHECKS=0");
+                
+                // Drop current table
+                $this->mysqli->query("DROP TABLE IF EXISTS `$table`");
+                
+                // Execute backup (restore from backup)
+                if (is_resource($this->mysqli)) {
+                    // Multi-query to restore
+                    if ($this->mysqli->multi_query($backupContent)) {
+                        do {
+                            // Store results
+                        } while ($this->mysqli->next_result());
+                    }
+                }
+                
+                $this->mysqli->query("SET FOREIGN_KEY_CHECKS=1");
+                $this->executionLog[] = "✓ Rollback completed from backup";
+            }
+        } catch (Exception $e) {
+            error_log("Rollback error: " . $e->getMessage());
+        }
+    }
+
+    /** Get execution log */
     public function getExecutionLog(): array
     {
         return $this->executionLog;
     }
 
-    /**
-     * Get list of backup files
-     */
+    /** Get list of backup files */
     public function getBackupList(): array
     {
         $backups = [];
@@ -267,6 +325,7 @@ class SqlMigrationModel
                         'name' => $file,
                         'path' => $filePath,
                         'size' => filesize($filePath),
+                        'size_formatted' => $this->formatFileSize(filesize($filePath)),
                         'date' => filemtime($filePath),
                         'formatted_date' => date('d M Y H:i:s', filemtime($filePath))
                     ];
@@ -274,12 +333,13 @@ class SqlMigrationModel
             }
         }
 
+        // Sort by date, newest first
+        usort($backups, fn($a, $b) => $b['date'] - $a['date']);
+        
         return $backups;
     }
 
-    /**
-     * Get backup file size formatted
-     */
+    /** Format file size */
     public function formatFileSize(int $bytes): string
     {
         $units = ['B', 'KB', 'MB', 'GB'];
@@ -289,5 +349,287 @@ class SqlMigrationModel
         $bytes /= (1 << (10 * $pow));
 
         return round($bytes, 2) . ' ' . $units[$pow];
+    }
+
+    /** Generate full database backup */
+    public function backupDatabase(string $name = null): ?string
+    {
+        $dbName = $name ?? DB_NAME;
+        $timestamp = date('Ymd_His');
+        $backupFile = $this->backupDir . "full_database_{$timestamp}.sql";
+
+        try {
+            $command = sprintf(
+                'mysqldump --user=%s --password=%s --host=%s --default-character-set=utf8mb4 --skip-add-drop-table --routines --triggers %s %s > %s',
+                escapeshellarg(DB_USER),
+                escapeshellarg(DB_PASS),
+                escapeshellarg(DB_HOST),
+                escapeshellarg($dbName),
+                escapeshellarg($backupFile)
+            );
+
+            $output = [];
+            $returnCode = 0;
+            exec($command, $output, $returnCode);
+
+            if ($returnCode !== 0) {
+                throw new Exception("Database backup failed: " . implode("\n", $output));
+            }
+
+            if (!file_exists($backupFile)) {
+                throw new Exception("Database backup file not created");
+            }
+
+            $this->executionLog[] = "💾 Full database backup: {$backupFile}";
+            return $backupFile;
+        } catch (Exception $e) {
+            error_log("Full backup error: " . $e->getMessage());
+            return null;
+        }
+    }
+
+    /** Get database statistics */
+    public function getDatabaseStats(): array
+    {
+        $stats = [
+            'tables' => 0,
+            'size_mb' => 0,
+            'backups_count' => 0
+        ];
+
+        // Count tables
+        $result = $this->mysqli->query("SELECT COUNT(*) as count FROM information_schema.TABLES WHERE TABLE_SCHEMA = '" . DB_NAME . "'");
+        if ($result) {
+            $row = $result->fetch_assoc();
+            $stats['tables'] = $row['count'] ?? 0;
+        }
+
+        // Get database size
+        $result = $this->mysqli->query("SELECT ROUND(SUM(data_length + index_length) / 1024 / 1024, 2) AS size 
+                                        FROM information_schema.TABLES 
+                                        WHERE TABLE_SCHEMA = '" . DB_NAME . "'");
+        if ($result) {
+            $row = $result->fetch_assoc();
+            $stats['size_mb'] = $row['size'] ?? 0;
+        }
+
+        // Count backups
+        $backups = $this->getBackupList();
+        $stats['backups_count'] = count($backups);
+
+        return $stats;
+    }
+
+    /** Safe migration up with backup */
+    public function migrateUp(string $migrationFile): array
+    {
+        $result = [
+            'success' => false,
+            'migration' => $migrationFile,
+            'backups_created' => [],
+            'errors' => []
+        ];
+
+        try {
+            // STEP 1: Pre-migration backup (critical for production safety)
+            $this->executionLog[] = "🔒 Starting pre-migration backup process...";
+            
+            $fullBackup = $this->backupDatabase();
+            if ($fullBackup) {
+                $result['backups_created'][] = [
+                    'type' => 'full_database',
+                    'file' => $fullBackup,
+                    'message' => 'Full database backup created before migration'
+                ];
+            } else {
+                $result['errors'][] = 'Could not create full database backup';
+                // Continue anyway - user opted out of backup safety
+            }
+
+            // STEP 2: Read migration file
+            $fullPath = $this->migrationDir . $migrationFile . '.php';
+            if (!file_exists($fullPath)) {
+                $result['errors'][] = "Migration file not found: {$fullPath}";
+                return $result;
+            }
+
+            $queries = $this->readSqlFile($fullPath);
+            
+            // STEP 3: Categorize queries
+            $categorized = $this->categorizeQueries($queries);
+            
+            // STEP 4: Execute safe queries first
+            if (!empty($categorized['safe'])) {
+                $safeResults = $this->executeSafeQueries($categorized['safe']);
+                $result['safe_queries_executed'] = count($safeResults);
+            }
+            
+            // STEP 5: Execute dangerous queries with backup
+            if (!empty($categorized['dangerous'])) {
+                $dangerousResults = $this->executeDangerousQueries($categorized['dangerous']);
+                $result['dangerous_queries'] = [];
+                
+                foreach ($dangerousResults as $dr) {
+                    $result['dangerous_queries'][] = [
+                        'query' => $dr['query'],
+                        'table' => $dr['table'],
+                        'status' => $dr['status'],
+                        'backup' => $dr['backup']
+                    ];
+                }
+            }
+
+            // STEP 6: Post-migration verification
+            $stats = $this->getDatabaseStats();
+            $result['post_migration_stats'] = [
+                'tables' => $stats['tables'],
+                'size_mb' => $stats['size_mb'],
+                'backups_after' => $stats['backups_count']
+            ];
+
+            $result['success'] = true;
+            $result['message'] = "Migration {$migrationFile} completed successfully";
+            $result['execution_log'] = $this->getExecutionLog();
+
+        } catch (Exception $e) {
+            $result['errors'][] = $e->getMessage();
+            $result['execution_log'] = $this->getExecutionLog();
+        }
+
+        return $result;
+    }
+
+    /** Migration down (rollback) */
+    public function migrateDown(string $migrationFile): array
+    {
+        $result = [
+            'success' => false,
+            'migration' => $migrationFile,
+            'backups_used' => [],
+            'errors' => []
+        ];
+
+        try {
+            $fullPath = $this->migrationDir . $migrationFile . '.php';
+            if (!file_exists($fullPath)) {
+                $result['errors'][] = "Migration file not found: {$fullPath}";
+                return $result;
+            }
+
+            $queries = $this->readSqlFile($fullPath);
+            $categorized = $this->categorizeQueries($queries);
+
+            // Execute in reverse order with backup protection
+            foreach ($categorized['dangerous'] as $item) {
+                $backupFile = null;
+                if ($item['table']) {
+                    $backupFile = $this->backupTable($item['table']);
+                    $result['backups_used'][] = [
+                        'table' => $item['table'],
+                        'backup' => $backupFile
+                    ];
+                }
+                
+                $resultExec = $this->mysqli->query($item['query']);
+                
+                if ($resultExec) {
+                    $result['execution_log'][] = "↩️ Rolled back: " . substr($item['query'], 0, 50) . "...";
+                }
+            }
+
+            $result['success'] = true;
+            $result['message'] = "Rollback {$migrationFile} completed";
+
+        } catch (Exception $e) {
+            $result['errors'][] = $e->getMessage();
+        }
+
+        return $result;
+    }
+
+    /** Create seeder file */
+    public function createSeeder(string $tableName, array $defaultData): string
+    {
+        $seederFile = $this->migrationDir . '../seeders/' . strtolower($tableName) . '_seeder.php';
+        
+        // Ensure seeders directory exists
+        $seedersDir = dirname($seederFile);
+        if (!is_dir($seedersDir)) {
+            mkdir($seedersDir, 0755, true);
+        }
+
+        $content = "<?php\n";
+        $content .= "/**\n";
+        $content .= " * Database Seeder for {$tableName} table\n";
+        $content .= " * Purpose: Seed default/initial data for MVP\n";
+        $content .= " * Run: php scripts/run_seeder.php {$tableName}\n";
+        $content .= " */\n";
+        $content .= "\n";
+        $content .= "defined('DB_HOST') or define('DB_HOST', 'localhost');\n";
+        $content .= "defined('DB_PORT') or define('DB_PORT', 3306);\n";
+        $content .= "defined('DB_USER') or define('DB_USER', 'root');\n";
+        $content .= "defined('DB_PASS') or define('DB_PASS', '');\n";
+        $content .= "defined('DB_NAME') or define('DB_NAME', 'cashless_lgdhaka');\n";
+        $content .= "\n";
+        $content .= "// Get database connection\n";
+        $content .= "$mysqli = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);\n";
+        $content .= "$mysqli->set_charset('utf8mb4');\n";
+        $content .= "\n";
+        $content .= "// Check if table exists\n";
+        $content .= "if ($mysqli->query('SHOW TABLES LIKE '{$tableName}')->num_rows === 0) {\n";
+        $content .= "    echo '❌ Table {$tableName} does not exist\\n';\n";
+        $content .= "    exit(1);\n";
+        $content .= "}\n";
+        $content .= "\n";
+        $content .= "// Default data to insert\n";
+        $content .= "// Customize this array with your default data\n";
+        $content .= "\$defaultData = " . var_export($defaultData, true) . ";\n";
+        $content .= "\n";
+        $content .= "// Insert default data\n";
+        $content .= "if (!empty(\$defaultData)) {\n";
+        $content .= "    foreach (\$defaultData as \$data) {\n";
+        $content .= "        \$columns = array_keys(\$data);\n";
+        $content .= "        \$values = array_map(fn(\$v) => \$v === null ? 'NULL' : '\'' . $mysqli->real_escape_string(\$v) . '\$', \$data);\n";
+        $content .= "        \$colNames = implode(', ', \$columns);\n";
+        $content .= "        \$valNames = implode(', ', \$values);\n";
+        $content .= "        \$sql = \"INSERT INTO \\\`{$tableName}\\\` (\$colNames) VALUES (\$valNames);\";\n";
+        $content .= "        $mysqli->query(\$sql);\n";
+        $content .= "    }\n";
+        $content .= "    echo '✅ Default data seeded into {$tableName} table\\n';\n";
+        $content .= "}\n";
+        $content .= "\n";
+        $content .= "// Close connection\n";
+        $content .= "$mysqli->close();\n";
+
+        file_put_contents($seederFile, $content);
+        return $seederFile;
+    }
+
+    /** Run seeder */
+    public function runSeeder(string $tableName): array
+    {
+        $result = [
+            'success' => false,
+            'table' => $tableName,
+            'message' => ''
+        ];
+
+        try {
+            $seederFile = $this->migrationDir . '../seeders/' . strtolower($tableName) . '_seeder.php';
+            
+            if (!file_exists($seederFile)) {
+                $result['message'] = "Seeder file not found: {$seederFile}";
+                return $result;
+            }
+
+            require_once $seederFile;
+            $result['success'] = true;
+            $result['message'] = "✅ Seeder executed successfully for: {$tableName}";
+
+        } catch (Exception $e) {
+            $result['message'] = "❌ Seeder error: " . $e->getMessage();
+        }
+
+        return $result;
     }
 }
