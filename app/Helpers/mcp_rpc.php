@@ -14,6 +14,15 @@ if (!function_exists('getMcpToolDefinitions')) {
     {
         return [
             [
+                'name' => 'mcp_health_status',
+                'description' => 'Check MCP server health/status (version, auth context, DB connectivity, server time, available tool count).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => (object)[],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
                 'name' => 'list_unions_with_addresses',
                 'description' => 'List unions with their names, administrative areas, addresses, postcode, ward count, contact details, and coordinates.',
                 'inputSchema' => [
@@ -38,6 +47,16 @@ if (!function_exists('getMcpToolDefinitions')) {
                     'type' => 'object',
                     'properties' => (object)[],
                     'additionalProperties' => false,
+                ],
+            ],
+            [
+                'name' => 'get_fee_info',
+                'description' => 'Get certificate/service fee information. Provide fee_name for one fee, or omit to list all fees.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'fee_name' => ['type' => 'string', 'description' => 'Optional fee name (e.g. nagorik, trade).'],
+                    ],
                 ],
             ],
             [
@@ -109,6 +128,19 @@ if (!function_exists('getMcpToolDefinitions')) {
                 ],
             ],
             [
+                'name' => 'get_application_pdf_link',
+                'description' => 'Get a PDF/download link for an issued certificate application (alias/friendly name for get_certificate_download_link).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'application_id' => ['type' => 'string', 'description' => 'Application tracking ID.'],
+                        'sonod_number' => ['type' => 'string', 'description' => 'Issued certificate (Sonod) number.'],
+                        'certificate_type' => ['type' => 'string', 'description' => 'Optional certificate type slug.'],
+                        'lang' => ['type' => 'string', 'enum' => ['bangla', 'english'], 'description' => 'Certificate language (default: bangla).'],
+                    ],
+                ],
+            ],
+            [
                 'name' => 'get_certificate_download_link',
                 'description' => 'Generate a time-limited, signed PDF download URL for an approved certificate. Present the returned download_url as a clickable link to the user.',
                 'inputSchema' => [
@@ -144,7 +176,7 @@ if (!function_exists('getMcpToolDefinitions')) {
             ],
             [
                 'name' => 'resolve_union_from_address',
-                'description' => 'Resolve the most likely Union Parishad (union_code/union_id) from address parts such as district, upazila, union name, post office, or village/ward. Use before submitting an application when union_code is unknown.',
+                'description' => 'Resolve/suggest Union Parishads (union_code/union_id) from address parts (district, upazila, union name, post office, village/ward). Use before submitting an application when union_code is unknown. When multiple matches are returned, show them to the user as selectable options and ask the user to confirm the correct union before submission.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -216,6 +248,114 @@ if (!function_exists('getMcpToolDefinitions')) {
                 ],
             ],
             [
+                'name' => 'submit_warish_applications_bulk',
+                'description' => 'Bulk submit multiple Warish (succession) certificate applications in one call (গণ এন্ট্রি). IMPORTANT: Before calling, summarize all applications and members and ask the user to confirm. Max 25 applications per call.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'applications' => [
+                            'type' => 'array',
+                            'description' => 'List of warish applications to submit.',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'union_code' => ['type' => 'string'],
+                                    'name_bn' => ['type' => 'string'],
+                                    'name_en' => ['type' => 'string'],
+                                    'father_name_bn' => ['type' => 'string'],
+                                    'mother_name_bn' => ['type' => 'string'],
+                                    'nid' => ['type' => 'string'],
+                                    'birth_id' => ['type' => 'string'],
+                                    'birth_date' => ['type' => 'string'],
+                                    'gender' => ['type' => 'string'],
+                                    'religion' => ['type' => 'string'],
+                                    'marital_status' => ['type' => 'string'],
+                                    'resident' => ['type' => 'string'],
+                                    'applicant_name' => ['type' => 'string'],
+                                    'applicant_phone' => ['type' => 'string'],
+                                    'present_village_bn' => ['type' => 'string'],
+                                    'present_ward_no' => ['type' => 'string'],
+                                    'present_postoffice_bn' => ['type' => 'string'],
+                                    'present_upazila_bn' => ['type' => 'string'],
+                                    'present_district_bn' => ['type' => 'string'],
+                                    'permanent_village_bn' => ['type' => 'string'],
+                                    'permanent_ward_no' => ['type' => 'string'],
+                                    'permanent_postoffice_bn' => ['type' => 'string'],
+                                    'permanent_upazila_bn' => ['type' => 'string'],
+                                    'permanent_district_bn' => ['type' => 'string'],
+                                    'members' => [
+                                        'type' => 'array',
+                                        'items' => [
+                                            'type' => 'object',
+                                            'properties' => [
+                                                'name_bn' => ['type' => 'string'],
+                                                'name_en' => ['type' => 'string'],
+                                                'relation' => ['type' => 'string'],
+                                                'birth_date' => ['type' => 'string'],
+                                                'nid' => ['type' => 'string'],
+                                                'marital_status' => ['type' => 'string'],
+                                                'is_alive' => ['type' => 'boolean'],
+                                                'percentage' => ['type' => 'number'],
+                                                'serial_no' => ['type' => 'integer'],
+                                            ],
+                                            'required' => ['name_bn', 'relation'],
+                                        ],
+                                    ],
+                                ],
+                                'required' => ['union_code', 'members'],
+                            ],
+                        ],
+                    ],
+                    'required' => ['applications'],
+                ],
+            ],
+            [
+                'name' => 'submit_trade_license_application',
+                'description' => 'Submit a Trade License (ট্রেড লাইসেন্স) application with business details. IMPORTANT: Before calling, summarize owner and business details and ask the user to confirm.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'union_code' => ['type' => 'string', 'description' => 'Union code where the application is being submitted.'],
+                        'name_bn' => ['type' => 'string', 'description' => 'Owner name in Bangla.'],
+                        'name_en' => ['type' => 'string', 'description' => 'Owner name in English.'],
+                        'father_name_bn' => ['type' => 'string'],
+                        'mother_name_bn' => ['type' => 'string'],
+                        'nid' => ['type' => 'string'],
+                        'birth_id' => ['type' => 'string'],
+                        'birth_date' => ['type' => 'string'],
+                        'gender' => ['type' => 'string'],
+                        'religion' => ['type' => 'string'],
+                        'marital_status' => ['type' => 'string'],
+                        'resident' => ['type' => 'string'],
+                        'applicant_name' => ['type' => 'string'],
+                        'applicant_phone' => ['type' => 'string'],
+                        'present_village_bn' => ['type' => 'string'],
+                        'present_ward_no' => ['type' => 'string'],
+                        'present_postoffice_bn' => ['type' => 'string'],
+                        'present_upazila_bn' => ['type' => 'string'],
+                        'present_district_bn' => ['type' => 'string'],
+                        'permanent_village_bn' => ['type' => 'string'],
+                        'permanent_ward_no' => ['type' => 'string'],
+                        'permanent_postoffice_bn' => ['type' => 'string'],
+                        'permanent_upazila_bn' => ['type' => 'string'],
+                        'permanent_district_bn' => ['type' => 'string'],
+                        'business_name_bn' => ['type' => 'string', 'description' => 'Business name in Bangla.'],
+                        'business_name_en' => ['type' => 'string', 'description' => 'Business name in English.'],
+                        'business_type' => ['type' => 'integer', 'description' => 'Business type ID.'],
+                        'business_ownership_type' => ['type' => 'integer', 'description' => 'Ownership type ID.'],
+                        'paid_up_capital' => ['type' => 'number'],
+                        'vat_id' => ['type' => 'string'],
+                        'tax_id' => ['type' => 'string'],
+                        'business_village_bn' => ['type' => 'string'],
+                        'business_ward_no' => ['type' => 'string'],
+                        'business_postoffice_bn' => ['type' => 'string'],
+                        'business_upazila_bn' => ['type' => 'string'],
+                        'business_district_bn' => ['type' => 'string'],
+                    ],
+                    'required' => ['union_code', 'business_name_bn'],
+                ],
+            ],
+            [
                 'name' => 'get_application_details',
                 'description' => 'Get full details of a certificate application by application_id or sonod_number (includes applicant, addresses, certificate info, and warish members when applicable).',
                 'inputSchema' => [
@@ -226,6 +366,22 @@ if (!function_exists('getMcpToolDefinitions')) {
                         'certificate_type' => ['type' => 'string', 'description' => 'Optional certificate type slug.'],
                         'union_id' => ['type' => 'integer', 'description' => 'Optional Union ID.'],
                     ],
+                ],
+            ],
+            [
+                'name' => 'list_applications_by_phone_or_nid',
+                'description' => 'List applications by citizen identifier (phone/NID/birth ID/name/application ID). Alias of list_applications_by_identifier.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'identifier' => ['type' => 'string', 'description' => 'Phone number, NID, birth ID, passport, application ID, sonod number, or applicant name.'],
+                        'certificate_type' => ['type' => 'string', 'description' => 'Optional certificate type slug filter.'],
+                        'union_id' => ['type' => 'integer', 'description' => 'Optional Union ID filter.'],
+                        'status' => ['type' => 'string', 'description' => 'Optional status filter.'],
+                        'page' => ['type' => 'integer', 'description' => 'Page number (default 1).'],
+                        'limit' => ['type' => 'integer', 'description' => 'Results per page (default 10, max 50).'],
+                    ],
+                    'required' => ['identifier'],
                 ],
             ],
             [
@@ -242,6 +398,28 @@ if (!function_exists('getMcpToolDefinitions')) {
                         'limit' => ['type' => 'integer', 'description' => 'Results per page (default 10, max 50).'],
                     ],
                     'required' => ['identifier'],
+                ],
+            ],
+            [
+                'name' => 'list_chairman_members',
+                'description' => 'List chairman/secretary/members (personnel) for a union. Alias of get_union_contacts.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'union_id' => ['type' => 'integer', 'description' => 'Union ID.'],
+                        'union_code' => ['type' => 'string', 'description' => 'Union code (used when union_id is absent).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'get_union_contacts',
+                'description' => 'Get union contact info and key personnel (chairman/secretary/members) for a union. Use union_id or union_code.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'union_id' => ['type' => 'integer', 'description' => 'Union ID.'],
+                        'union_code' => ['type' => 'string', 'description' => 'Union code (used when union_id is absent).'],
+                    ],
                 ],
             ],
             [
@@ -295,6 +473,66 @@ if (!function_exists('getMcpToolDefinitions')) {
                     ],
                     'required' => ['application_id', 'action', 'reason'],
                 ],
+            ],
+            [
+                'name' => 'approve_application',
+                'description' => 'Approve a certificate application (superadmin-only). Alias of review_application with action=approve. IMPORTANT: confirm with user before calling.',
+                'inputSchema' => ['type'=>'object','properties'=>['application_id'=>['type'=>'string'],'reason'=>['type'=>'string'],'approval_date'=>['type'=>'string'],'fiscal_year'=>['type'=>'string'],'ownership_type_id'=>['type'=>'integer'],'business_type_id'=>['type'=>'integer']],'required'=>['application_id','reason']]
+            ],
+            [
+                'name' => 'reject_application',
+                'description' => 'Reject a certificate application (superadmin-only). Alias of review_application with action=reject. IMPORTANT: confirm with user before calling.',
+                'inputSchema' => ['type'=>'object','properties'=>['application_id'=>['type'=>'string'],'reason'=>['type'=>'string']],'required'=>['application_id','reason']]
+            ],
+            [
+                'name' => 'submit_family_certificate_application',
+                'description' => 'Submit a Family certificate application with members. IMPORTANT: summarize and confirm before calling.',
+                'inputSchema' => ['type'=>'object','properties'=>['union_code'=>['type'=>'string'],'name_bn'=>['type'=>'string'],'name_en'=>['type'=>'string'],'father_name_bn'=>['type'=>'string'],'mother_name_bn'=>['type'=>'string'],'nid'=>['type'=>'string'],'birth_id'=>['type'=>'string'],'birth_date'=>['type'=>'string'],'gender'=>['type'=>'string'],'religion'=>['type'=>'string'],'marital_status'=>['type'=>'string'],'resident'=>['type'=>'string'],'applicant_name'=>['type'=>'string'],'applicant_phone'=>['type'=>'string'],'present_village_bn'=>['type'=>'string'],'present_ward_no'=>['type'=>'string'],'present_postoffice_bn'=>['type'=>'string'],'present_upazila_bn'=>['type'=>'string'],'present_district_bn'=>['type'=>'string'],'permanent_village_bn'=>['type'=>'string'],'permanent_ward_no'=>['type'=>'string'],'permanent_postoffice_bn'=>['type'=>'string'],'permanent_upazila_bn'=>['type'=>'string'],'permanent_district_bn'=>['type'=>'string'],'members'=>['type'=>'array','items'=>['type'=>'object','properties'=>['name_bn'=>['type'=>'string'],'name_en'=>['type'=>'string'],'relation'=>['type'=>'string'],'birth_date'=>['type'=>'string'],'nid'=>['type'=>'string'],'marital_status'=>['type'=>'string'],'is_alive'=>['type'=>'boolean'],'percentage'=>['type'=>'number'],'serial_no'=>['type'=>'integer']],'required'=>['name_bn','relation']]]],'required'=>['union_code','members']]
+            ],
+            [
+                'name' => 'submit_character_certificate_application',
+                'description' => 'Submit a Character (?????????) certificate application. IMPORTANT: summarize and confirm before calling.',
+                'inputSchema' => ['type'=>'object','properties'=>['union_code'=>['type'=>'string'],'name_bn'=>['type'=>'string'],'name_en'=>['type'=>'string'],'father_name_bn'=>['type'=>'string'],'mother_name_bn'=>['type'=>'string'],'nid'=>['type'=>'string'],'birth_id'=>['type'=>'string'],'birth_date'=>['type'=>'string'],'gender'=>['type'=>'string'],'religion'=>['type'=>'string'],'marital_status'=>['type'=>'string'],'resident'=>['type'=>'string'],'occupation'=>['type'=>'string'],'applicant_name'=>['type'=>'string'],'applicant_phone'=>['type'=>'string'],'present_village_bn'=>['type'=>'string'],'present_ward_no'=>['type'=>'string'],'present_postoffice_bn'=>['type'=>'string'],'present_upazila_bn'=>['type'=>'string'],'present_district_bn'=>['type'=>'string'],'permanent_village_bn'=>['type'=>'string'],'permanent_ward_no'=>['type'=>'string'],'permanent_postoffice_bn'=>['type'=>'string'],'permanent_upazila_bn'=>['type'=>'string'],'permanent_district_bn'=>['type'=>'string']],'required'=>['union_code']]
+            ],
+            [
+                'name' => 'validate_application_payload',
+                'description' => 'Dry-run validation for a certificate application payload. Checks required fields, union_code, certificate type, enum/date/NID/basic format issues. Does NOT insert into DB.',
+                'inputSchema' => ['type'=>'object','properties'=>['certificate_type'=>['type'=>'string'],'payload'=>['type'=>'object']],'required'=>['certificate_type','payload']]
+            ],
+            [
+                'name' => 'bulk_application_status_check',
+                'description' => 'Check status for multiple applications at once by application_id and/or sonod_number.',
+                'inputSchema' => ['type'=>'object','properties'=>['application_ids'=>['type'=>'array','items'=>['type'=>'string']],'sonod_numbers'=>['type'=>'array','items'=>['type'=>'string']],'certificate_type'=>['type'=>'string']]]
+            ],
+            [
+                'name' => 'update_application_draft',
+                'description' => 'Update an existing application (MCP admin path). Intended for pending/draft corrections. IMPORTANT: summarize changes and confirm before calling.',
+                'inputSchema' => ['type'=>'object','properties'=>['application_id'=>['type'=>'string'],'certificate_type'=>['type'=>'string'],'fields'=>['type'=>'object']],'required'=>['application_id','fields']]
+            ],
+            [
+                'name' => 'set_sonod_number',
+                'description' => 'Set/update sonod_number for an application (admin maintenance). IMPORTANT: confirm before calling.',
+                'inputSchema' => ['type'=>'object','properties'=>['application_id'=>['type'=>'string'],'sonod_number'=>['type'=>'string']],'required'=>['application_id','sonod_number']]
+            ],
+            [
+                'name' => 'regenerate_certificate_pdf',
+                'description' => 'Return a fresh signed download link for an issued certificate (PDF is generated on download endpoint).',
+                'inputSchema' => ['type'=>'object','properties'=>['application_id'=>['type'=>'string'],'sonod_number'=>['type'=>'string'],'certificate_type'=>['type'=>'string'],'lang'=>['type'=>'string','enum'=>['bangla','english']]]]
+            ],
+            [
+                'name' => 'bulk_warish_member_import_preview',
+                'description' => 'Parse and preview warish member rows before bulk submit. Does NOT insert into DB.',
+                'inputSchema' => ['type'=>'object','properties'=>['members'=>['type'=>'array','items'=>['type'=>'object']]],'required'=>['members']]
+            ],
+            [
+                'name' => 'list_business_types',
+                'description' => 'List trade/business types (IDs, names, fees) for trade license applications.',
+                'inputSchema' => ['type'=>'object','properties'=>(object)[]]
+            ],
+            [
+                'name' => 'list_ownership_types',
+                'description' => 'List business ownership types for trade license applications.',
+                'inputSchema' => ['type'=>'object','properties'=>(object)[]]
             ],
         ];
     }
