@@ -471,6 +471,26 @@ $mcpResolveUnionFromAddress = static function (array $args) use ($mysqli, $norma
         $addRows($rows, 'district_upazila');
     }
 
+    $suggestions = array_map(static function (array $m): array {
+        $bn = (string)($m['union_name_bn'] ?? '');
+        $en = (string)($m['union_name_en'] ?? '');
+        $code = (string)($m['union_code'] ?? '');
+        $up = (string)($m['upazila_name_bn'] ?? $m['upazila_name_en'] ?? '');
+        $dist = (string)($m['district_name_bn'] ?? $m['district_name_en'] ?? '');
+        $label = trim($bn !== '' ? $bn : $en);
+        $area = trim(implode(', ', array_filter([$up, $dist])));
+        return [
+            'label' => $label . ($area !== '' ? " ({$area})" : '') . ($code !== '' ? " - {$code}" : ''),
+            'union_id' => $m['union_id'] ?? null,
+            'union_code' => $code,
+            'union_name_bn' => $bn,
+            'union_name_en' => $en,
+            'upazila' => $up,
+            'district' => $dist,
+            'match_by' => $m['match_by'] ?? null,
+        ];
+    }, $matches);
+
     return [
         'count' => count($matches),
         'query' => [
@@ -483,6 +503,10 @@ $mcpResolveUnionFromAddress = static function (array $args) use ($mysqli, $norma
             'ward_no' => $wardNo,
         ],
         'matches' => $matches,
+        'suggestions' => $suggestions,
+        'selection_hint' => count($matches) > 1
+            ? 'Multiple unions matched. Show these suggestions to the user and ask them to select the correct union before submitting.'
+            : (count($matches) === 1 ? 'One union matched. Confirm with the user before submitting.' : 'No union matched. Ask user for more address details.'),
         'note' => ($village !== '' || $wardNo !== '') ? 'village/ward_no were accepted as hints but union resolution is based on district/upazila/union/post_office records.' : null,
     ];
 };
@@ -672,6 +696,27 @@ $router->get('/api/mcp/applications/search', function () use ($mcpAppManager) {
 // ================================================================
 $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService, $mcpAppManager, $resolveMcpBaseUrl, $mcpListUnions, $mcpResolveUnionFromAddress, $normalizeWarishMembersForSubmit, $mysqli, $normalizeMcpUnionRow): array {
     switch ($toolName) {
+        case 'mcp_health_status':
+            $dbOk = false;
+            $dbError = null;
+            try {
+                $res = $mysqli->query('SELECT 1');
+                $dbOk = $res !== false;
+                if ($res instanceof mysqli_result) { $res->free(); }
+            } catch (\Throwable $e) {
+                $dbError = $e->getMessage();
+            }
+            $tools = function_exists('mcpToolDefinitions') ? mcpToolDefinitions() : [];
+            return [
+                'status' => $dbOk ? 'ok' : 'degraded',
+                'service' => 'cashless-union-mcp',
+                'time_utc' => gmdate('c'),
+                'db_connected' => $dbOk,
+                'db_error' => $dbOk ? null : 'DB check failed',
+                'tools_count' => is_array($tools) ? count($tools) : null,
+                'auth_mode' => (!empty($_SESSION['user_id']) ? 'session' : 'token'),
+            ];
+
         case 'list_unions_with_addresses':
             $unions = $mcpAppService->getUnionDirectory();
             return ['count' => count($unions), 'unions' => $unions];
@@ -683,6 +728,24 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
         case 'list_addresses':
             $addresses = $mcpAppService->getAllAddresses();
             return ['count' => count($addresses), 'addresses' => $addresses];
+
+        case 'get_fee_info':
+            $feeName = trim((string)($args['fee_name'] ?? ''));
+            if ($feeName !== '') {
+                $stmt = $mysqli->prepare("SELECT fee_name, fee_value, fee_description FROM fee_manage WHERE fee_name = ? LIMIT 1");
+                if (!$stmt) throw new RuntimeException('Failed to query fee.');
+                $stmt->bind_param('s', $feeName);
+                $stmt->execute();
+                $row = $stmt->get_result()->fetch_assoc();
+                $stmt->close();
+                if (!$row) throw new RuntimeException('Fee not found: ' . $feeName);
+                return ['fee' => $row];
+            }
+            $res = $mysqli->query("SELECT fee_name, fee_value, fee_description FROM fee_manage ORDER BY fee_name ASC LIMIT 200");
+            if (!$res) throw new RuntimeException('Failed to list fees.');
+            $rows = $res->fetch_all(MYSQLI_ASSOC);
+            $res->free();
+            return ['count' => count($rows), 'fees' => $rows];
 
         case 'get_certificate_types':
             $unionId = isset($args['union_id']) && $args['union_id'] !== '' ? (int)$args['union_id'] : null;
@@ -773,6 +836,7 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
                 'is_approved'      => !empty($application['sonod_number']),
             ];
 
+        case 'get_application_pdf_link':
         case 'get_certificate_download_link':
             $applicationId = sanitize_input((string)($args['application_id'] ?? ''));
             $sonodNumber = sanitize_input((string)($args['sonod_number'] ?? ''));
@@ -839,6 +903,11 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
             foreach ($memberPost as $k => $v) {
                 $payload[$k] = $v;
             }
+            // MCP-only normalization
+            $residentRaw = strtolower(trim((string)($payload['resident'] ?? '')));
+            $payload['resident'] = ['permanent'=>'permanent','temporary'=>'temporary','স্থায়ী'=>'permanent','স্থায়ী'=>'permanent','অস্থায়ী'=>'temporary','অস্থায়ী'=>'temporary',''=>'permanent'][$residentRaw] ?? 'permanent';
+            $maritalRaw = strtolower(trim((string)($payload['marital_status'] ?? '')));
+            $payload['marital_status'] = ['single'=>'Single','unmarried'=>'Single','অবিবাহিত'=>'Single','married'=>'Married','বিবাহিত'=>'Married','divorced'=>'Divorced','তালাকপ্রাপ্ত'=>'Divorced','widowed'=>'Widowed','বিধবা'=>'Widowed','বিপত্নীক'=>'Widowed','other'=>'Other','অন্যান্য'=>'Other',''=>'Single'][$maritalRaw] ?? 'Other';
             $result = $mcpAppService->submitApplication($payload, [], 'warish');
             if (($result['status'] ?? '') !== 'success') {
                 throw new \RuntimeException($result['message'] ?? 'Warish application submission failed.');
@@ -864,6 +933,7 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
             }
             return ['application' => $mcpAppService->prepareApplicationData($application)];
 
+        case 'list_applications_by_phone_or_nid':
         case 'list_applications_by_identifier':
             $identifier = trim((string)($args['identifier'] ?? ''));
             $certificateType = sanitize_input((string)($args['certificate_type'] ?? ''));
@@ -908,6 +978,53 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
                 'limit' => $limit,
                 'applications' => $normalized,
             ];
+
+        case 'get_union_contacts':
+        case 'list_chairman_members': {
+            $unionId = isset($args['union_id']) && $args['union_id'] !== '' && $args['union_id'] !== null ? (int)$args['union_id'] : 0;
+            $unionCode = trim((string)($args['union_code'] ?? ''));
+            if ($unionId <= 0 && $unionCode === '') {
+                throw new \InvalidArgumentException('Provide union_id or union_code.');
+            }
+            $union = $unionId > 0 ? $mcpAppService->getUnionById($unionId) : null;
+            if (!$union && $unionCode !== '') {
+                $stmt = $mysqli->prepare('SELECT * FROM unions WHERE union_code = ? LIMIT 1');
+                if ($stmt) {
+                    $stmt->bind_param('s', $unionCode);
+                    $stmt->execute();
+                    $union = $stmt->get_result()->fetch_assoc() ?: null;
+                    $stmt->close();
+                }
+            }
+            if (!$union) throw new \InvalidArgumentException('Union not found.');
+            $uid = (int)($union['union_id'] ?? 0);
+            $personnel = [];
+            if ($uid > 0) {
+                $stmt = $mysqli->prepare("SELECT user_id, name_bn, name_en, phone_number, email, designation, ward_no, role_id, status FROM users WHERE union_id = ? ORDER BY role_id ASC, user_id ASC LIMIT 100");
+                if ($stmt) {
+                    $stmt->bind_param('i', $uid);
+                    $stmt->execute();
+                    $personnel = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+                    $stmt->close();
+                }
+            }
+            return [
+                'union' => [
+                    'union_id' => $union['union_id'] ?? null,
+                    'union_code' => $union['union_code'] ?? null,
+                    'union_name_bn' => $union['union_name_bn'] ?? null,
+                    'union_name_en' => $union['union_name_en'] ?? null,
+                    'upazila_name_bn' => $union['upazila_name_bn'] ?? null,
+                    'district_name_bn' => $union['district_name_bn'] ?? null,
+                    'phone' => $union['phone'] ?? null,
+                    'email' => $union['email'] ?? null,
+                    'website' => $union['website'] ?? null,
+                    'postcode' => $union['postcode'] ?? null,
+                ],
+                'personnel_count' => count($personnel),
+                'personnel' => $personnel,
+            ];
+        }
 
         case 'get_union_details': {
             $unionId = isset($args['union_id']) && $args['union_id'] !== '' && $args['union_id'] !== null ? (int)$args['union_id'] : 0;
@@ -1027,6 +1144,289 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
             }
             return $mcpAppService->rejectApplicationPost($applicationId, $reason, null);
         }
+
+        case 'approve_application':
+        case 'reject_application': {
+            $args['action'] = ($toolName === 'approve_application') ? 'approve' : 'reject';
+            // fall through to review_application by reusing logic below
+            $applicationId = trim((string)($args['application_id'] ?? ''));
+            $action = (string)($args['action'] ?? '');
+            $reason = trim((string)($args['reason'] ?? ''));
+            if ($applicationId === '') throw new \InvalidArgumentException('application_id is required.');
+            if (mb_strlen($reason) < 3) throw new \InvalidArgumentException('reason is required (min 3 characters).');
+            if ($action === 'approve') {
+                $post = [
+                    'approval_date' => (string)($args['approval_date'] ?? date('Y-m-d')),
+                    'verification_note' => $reason,
+                    'approval_note' => $reason,
+                ];
+                foreach (['fiscal_year', 'ownership_type_id', 'business_type_id'] as $k) {
+                    if (isset($args[$k]) && $args[$k] !== '') $post[$k] = $args[$k];
+                }
+                return $mcpAppService->approveApplication($applicationId, $post, null, true);
+            }
+            return $mcpAppService->rejectApplicationPost($applicationId, $reason, null);
+        }
+
+        case 'submit_family_certificate_application': {
+            $payload = $args;
+            $members = $payload['members'] ?? null;
+            if (empty($payload['union_code']) || (empty($payload['name_bn']) && empty($payload['name_en']))) {
+                throw new \InvalidArgumentException('union_code and name_bn (or name_en) are required.');
+            }
+            if (empty($members) || !is_array($members)) {
+                throw new \InvalidArgumentException('members[] is required for family application.');
+            }
+            $memberPost = $normalizeWarishMembersForSubmit($members);
+            unset($payload['members']);
+            foreach ($memberPost as $k => $v) { $payload[$k] = $v; }
+            $residentRaw = strtolower(trim((string)($payload['resident'] ?? '')));
+            $payload['resident'] = ['permanent'=>'permanent','temporary'=>'temporary','স্থায়ী'=>'permanent','স্থায়ী'=>'permanent','অস্থায়ী'=>'temporary','অস্থায়ী'=>'temporary',''=>'permanent'][$residentRaw] ?? 'permanent';
+            $maritalRaw = strtolower(trim((string)($payload['marital_status'] ?? '')));
+            $payload['marital_status'] = ['single'=>'Single','unmarried'=>'Single','অবিবাহিত'=>'Single','married'=>'Married','বিবাহিত'=>'Married','divorced'=>'Divorced','তালাকপ্রাপ্ত'=>'Divorced','widowed'=>'Widowed','বিধবা'=>'Widowed','বিপত্নীক'=>'Widowed','other'=>'Other','অন্যান্য'=>'Other',''=>'Single'][$maritalRaw] ?? 'Other';
+            $result = $mcpAppService->submitApplication($payload, [], 'family');
+            if (($result['status'] ?? '') !== 'success') throw new \RuntimeException($result['message'] ?? 'Family application submission failed.');
+            return $result;
+        }
+
+        case 'submit_character_certificate_application': {
+            $payload = $args;
+            unset($payload['certificate_type']);
+            if (empty($payload['union_code']) || (empty($payload['name_bn']) && empty($payload['name_en']))) {
+                throw new \InvalidArgumentException('union_code and name_bn (or name_en) are required.');
+            }
+            $residentRaw = strtolower(trim((string)($payload['resident'] ?? '')));
+            $payload['resident'] = ['permanent'=>'permanent','temporary'=>'temporary','স্থায়ী'=>'permanent','স্থায়ী'=>'permanent','অস্থায়ী'=>'temporary','অস্থায়ী'=>'temporary',''=>'permanent'][$residentRaw] ?? 'permanent';
+            $maritalRaw = strtolower(trim((string)($payload['marital_status'] ?? '')));
+            $payload['marital_status'] = ['single'=>'Single','unmarried'=>'Single','অবিবাহিত'=>'Single','married'=>'Married','বিবাহিত'=>'Married','divorced'=>'Divorced','তালাকপ্রাপ্ত'=>'Divorced','widowed'=>'Widowed','বিধবা'=>'Widowed','বিপত্নীক'=>'Widowed','other'=>'Other','অন্যান্য'=>'Other',''=>'Single'][$maritalRaw] ?? 'Other';
+            $result = $mcpAppService->submitApplication($payload, [], 'character');
+            if (($result['status'] ?? '') !== 'success') throw new \RuntimeException($result['message'] ?? 'Character application submission failed.');
+            return $result;
+        }
+
+        case 'validate_application_payload': {
+            $certificateType = sanitize_input((string)($args['certificate_type'] ?? ''));
+            $payload = is_array($args['payload'] ?? null) ? $args['payload'] : [];
+            $errors = [];
+            $warnings = [];
+            $validTypes = $mcpAppManager->CertificateTypeLists();
+            $validSlugs = array_column($validTypes, 'certificate_type');
+            if ($certificateType === '' || !in_array($certificateType, $validSlugs, true)) $errors[] = 'Invalid or missing certificate_type.';
+            if (empty($payload['union_code'])) $errors[] = 'union_code is required.';
+            if (empty($payload['name_bn']) && empty($payload['name_en'])) $errors[] = 'name_bn or name_en is required.';
+            $nid = preg_replace('/\D+/', '', (string)($payload['nid'] ?? ''));
+            if ($nid !== '' && !in_array(strlen($nid), [10,13,17], true)) $warnings[] = 'nid should be 10, 13, or 17 digits.';
+            $bid = preg_replace('/\D+/', '', (string)($payload['birth_id'] ?? ''));
+            if ($bid !== '' && strlen($bid) !== 17) $warnings[] = 'birth_id should be 17 digits.';
+            $bd = (string)($payload['birth_date'] ?? '');
+            if ($bd !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $bd)) $warnings[] = 'birth_date should be YYYY-MM-DD.';
+            $residentRaw = strtolower(trim((string)($payload['resident'] ?? '')));
+            if ($residentRaw !== '' && !in_array($residentRaw, ['permanent','temporary','স্থায়ী','স্থায়ী','অস্থায়ী','অস্থায়ী'], true)) $warnings[] = 'resident will default to permanent (expected permanent/temporary).';
+            $maritalRaw = strtolower(trim((string)($payload['marital_status'] ?? '')));
+            if ($maritalRaw !== '' && !in_array($maritalRaw, ['single','unmarried','married','divorced','widowed','other','অবিবাহিত','বিবাহিত','তালাকপ্রাপ্ত','বিধবা','বিপত্নীক','অন্যান্য'], true)) $warnings[] = 'marital_status value is uncommon; will be normalized.';
+            if ($certificateType === 'trade' && empty($payload['business_name_bn']) && empty($payload['business_name_en'])) $errors[] = 'business_name_bn or business_name_en is required for trade.';
+            if (in_array($certificateType, ['warish','family'], true) && (empty($payload['members']) || !is_array($payload['members']))) $errors[] = 'members[] is required for warish/family.';
+            return ['valid' => empty($errors), 'errors' => $errors, 'warnings' => $warnings, 'normalized_hint' => ['resident_default' => 'permanent', 'marital_default' => 'Single']];
+        }
+
+        case 'bulk_application_status_check': {
+            $ids = is_array($args['application_ids'] ?? null) ? $args['application_ids'] : [];
+            $sonods = is_array($args['sonod_numbers'] ?? null) ? $args['sonod_numbers'] : [];
+            $certificateType = sanitize_input((string)($args['certificate_type'] ?? ''));
+            $items = [];
+            foreach (array_slice($ids, 0, 50) as $id) {
+                $id = sanitize_input((string)$id);
+                if ($id === '') continue;
+                $app = $mcpAppService->getApplicationById($id);
+                $items[] = $app ? ['query'=>$id,'found'=>true,'application_id'=>$app['application_id']??null,'status'=>$app['status']??null,'sonod_number'=>$app['sonod_number']??null,'certificate_type'=>$app['certificate_type']??null] : ['query'=>$id,'found'=>false];
+            }
+            foreach (array_slice($sonods, 0, 50) as $sn) {
+                $sn = sanitize_input((string)$sn);
+                if ($sn === '') continue;
+                $app = $mcpAppService->getApplicationBySonodNumber($sn, $certificateType !== '' ? $certificateType : null);
+                $items[] = $app ? ['query'=>$sn,'found'=>true,'application_id'=>$app['application_id']??null,'status'=>$app['status']??null,'sonod_number'=>$app['sonod_number']??null,'certificate_type'=>$app['certificate_type']??null] : ['query'=>$sn,'found'=>false];
+            }
+            return ['count'=>count($items),'items'=>$items];
+        }
+
+        case 'update_application_draft': {
+            $applicationId = sanitize_input((string)($args['application_id'] ?? ''));
+            $fields = is_array($args['fields'] ?? null) ? $args['fields'] : [];
+            if ($applicationId === '' || empty($fields)) throw new \InvalidArgumentException('application_id and fields are required.');
+            $application = $mcpAppService->getApplicationById($applicationId);
+            if (!$application) throw new \RuntimeException('Application not found.');
+            $status = strtolower((string)($application['status'] ?? ''));
+            if (in_array($status, ['approved','rejected'], true)) {
+                throw new \RuntimeException('Only pending/draft applications can be updated via MCP draft update.');
+            }
+            // Limited safe direct update (MCP-only; avoids web-session dependency in ApplicationService::updateApplication).
+            $allowed = ['name_bn','name_en','father_name_bn','father_name_en','mother_name_bn','mother_name_en','nid','birth_id','passport_no','birth_date','gender','occupation','resident','educational_qualification','religion','marital_status','spouse_name_en','spouse_name_bn','applicant_name','applicant_phone'];
+            $set = [];
+            $types = '';
+            $vals = [];
+            foreach ($allowed as $k) {
+                if (!array_key_exists($k, $fields)) continue;
+                $v = sanitize_input((string)$fields[$k]);
+                if ($k === 'resident') {
+                    $rv = strtolower(trim($v));
+                    $v = ['permanent'=>'permanent','temporary'=>'temporary','স্থায়ী'=>'permanent','স্থায়ী'=>'permanent','অস্থায়ী'=>'temporary','অস্থায়ী'=>'temporary',''=>'permanent'][$rv] ?? 'permanent';
+                }
+                if ($k === 'marital_status') {
+                    $mv = strtolower(trim($v));
+                    $v = ['single'=>'Single','unmarried'=>'Single','অবিবাহিত'=>'Single','married'=>'Married','বিবাহিত'=>'Married','divorced'=>'Divorced','তালাকপ্রাপ্ত'=>'Divorced','widowed'=>'Widowed','বিধবা'=>'Widowed','বিপত্নীক'=>'Widowed','other'=>'Other','অন্যান্য'=>'Other',''=>'Single'][$mv] ?? 'Other';
+                }
+                $set[] = "$k = ?";
+                $types .= 's';
+                $vals[] = $v;
+            }
+            if (empty($set)) throw new \InvalidArgumentException('No supported fields provided for update.');
+            $sql = "UPDATE applications SET " . implode(', ', $set) . ", edit_date = NOW() WHERE application_id = ? LIMIT 1";
+            $types .= 's';
+            $vals[] = $applicationId;
+            $stmt = $mysqli->prepare($sql);
+            if (!$stmt) throw new RuntimeException('Failed to prepare update.');
+            $stmt->bind_param($types, ...$vals);
+            $stmt->execute();
+            $affected = $stmt->affected_rows;
+            $stmt->close();
+            return ['status'=>'success','application_id'=>$applicationId,'updated_fields'=>count($set),'affected_rows'=>$affected];
+        }
+
+        case 'set_sonod_number': {
+            $applicationId = sanitize_input((string)($args['application_id'] ?? ''));
+            $sonodNumber = sanitize_input((string)($args['sonod_number'] ?? ''));
+            if ($applicationId === '' || $sonodNumber === '') throw new \InvalidArgumentException('application_id and sonod_number are required.');
+            $stmt = $mysqli->prepare("UPDATE applications SET sonod_number = ?, edit_date = NOW() WHERE application_id = ? LIMIT 1");
+            if (!$stmt) throw new RuntimeException('Failed to prepare update.');
+            $stmt->bind_param('ss', $sonodNumber, $applicationId);
+            $stmt->execute();
+            $affected = $stmt->affected_rows;
+            $stmt->close();
+            return ['status'=>'success','application_id'=>$applicationId,'sonod_number'=>$sonodNumber,'affected_rows'=>$affected];
+        }
+
+        case 'regenerate_certificate_pdf': {
+            // Same as download link generation (download endpoint generates PDF output).
+            $applicationId = sanitize_input((string)($args['application_id'] ?? ''));
+            $sonodNumber = sanitize_input((string)($args['sonod_number'] ?? ''));
+            $certificateType = sanitize_input((string)($args['certificate_type'] ?? ''));
+            $lang = strtolower(sanitize_input((string)($args['lang'] ?? 'bangla')));
+            if (!in_array($lang, ['bangla', 'english'], true)) throw new \InvalidArgumentException('Invalid language. Use "bangla" or "english".');
+            $application = null;
+            if ($applicationId !== '') $application = $mcpAppService->getApplicationById($applicationId);
+            elseif ($sonodNumber !== '') $application = $mcpAppService->getApplicationBySonodNumber($sonodNumber, $certificateType !== '' ? $certificateType : null);
+            else throw new \InvalidArgumentException('Provide application_id or sonod_number.');
+            if (!$application) throw new \RuntimeException('Application not found.');
+            $resolvedSonodNumber = (string)($application['sonod_number'] ?? '');
+            $resolvedCertType = (string)($application['certificate_type'] ?? $certificateType);
+            if ($resolvedSonodNumber === '' || $resolvedCertType === '') throw new \RuntimeException('Certificate is not ready for download (sonod_number has not been issued yet).');
+            $ttl = max(60, (int)getMcpEnvValue('MCP_DOWNLOAD_TTL', '900'));
+            $expiresAt = time() + $ttl;
+            $sig = mcpDownloadSignature($resolvedCertType, $resolvedSonodNumber, $lang, $expiresAt);
+            $url = $resolveMcpBaseUrl() . '/api/mcp/certificate/download?' . http_build_query(['certificate_type'=>$resolvedCertType,'sonod_number'=>$resolvedSonodNumber,'lang'=>$lang,'expires'=>$expiresAt,'sig'=>$sig], '', '&', PHP_QUERY_RFC3986);
+            return ['certificate_type'=>$resolvedCertType,'sonod_number'=>$resolvedSonodNumber,'lang'=>$lang,'expires_at'=>date('c',$expiresAt),'expires_in_seconds'=>$ttl,'download_url'=>$url];
+        }
+
+        case 'bulk_warish_member_import_preview': {
+            $members = is_array($args['members'] ?? null) ? $args['members'] : [];
+            if (empty($members)) throw new \InvalidArgumentException('members[] is required.');
+            $normalized = $normalizeWarishMembersForSubmit($members);
+            $preview = [];
+            $count = count($normalized['warish_name_bn'] ?? []);
+            for ($i=0; $i<$count; $i++) {
+                $preview[] = [
+                    'serial_no' => $normalized['serial_no'][$i] ?? ($i+1),
+                    'name_bn' => $normalized['warish_name_bn'][$i] ?? '',
+                    'name_en' => $normalized['warish_name_en'][$i] ?? '',
+                    'relation' => $normalized['relation'][$i] ?? '',
+                    'birth_date' => $normalized['member_birth_date'][$i] ?? '',
+                    'nid' => $normalized['relation_nid'][$i] ?? '',
+                    'marital_status' => $normalized['marrage_state'][$i] ?? '',
+                    'is_dead' => $normalized['is_dead'][$i] ?? '',
+                    'percentage' => $normalized['percentage'][$i] ?? '',
+                ];
+            }
+            return ['count'=>count($preview),'members'=>$preview];
+        }
+
+        case 'list_business_types': {
+            $res = $mysqli->query("SELECT business_type_id, ownership_type_id, type_name_bn, type_name_en, license_fee, vat_amount, occupation_tax, income_tax, signboard_tax, surcharge, business_capital_min, business_capital_max FROM business_type ORDER BY type_name_en ASC, type_name_bn ASC LIMIT 500");
+            if (!$res) throw new RuntimeException('Failed to list business types.');
+            $rows = $res->fetch_all(MYSQLI_ASSOC); $res->free();
+            return ['count'=>count($rows),'business_types'=>$rows];
+        }
+
+        case 'list_ownership_types': {
+            $res = $mysqli->query("SELECT ownership_type_id, name_en, name_bn FROM business_ownership_type ORDER BY name_en ASC, name_bn ASC LIMIT 200");
+            if (!$res) throw new RuntimeException('Failed to list ownership types.');
+            $rows = $res->fetch_all(MYSQLI_ASSOC); $res->free();
+            return ['count'=>count($rows),'ownership_types'=>$rows];
+        }
+
+        case 'submit_warish_applications_bulk':
+            $apps = $args['applications'] ?? null;
+            if (!is_array($apps) || empty($apps)) {
+                throw new \InvalidArgumentException('applications[] is required.');
+            }
+            if (count($apps) > 25) {
+                throw new \InvalidArgumentException('Maximum 25 applications allowed per bulk call.');
+            }
+            $results = [];
+            $success = 0;
+            $failed = 0;
+            foreach ($apps as $idx => $payload) {
+                if (!is_array($payload)) {
+                    $failed++;
+                    $results[] = ['index' => $idx, 'status' => 'error', 'message' => 'Invalid application payload.'];
+                    continue;
+                }
+                try {
+                    $members = $payload['members'] ?? null;
+                    if (empty($payload['union_code']) || (empty($payload['name_bn']) && empty($payload['name_en']))) {
+                        throw new \InvalidArgumentException('union_code and name_bn (or name_en) are required.');
+                    }
+                    if (empty($members) || !is_array($members)) {
+                        throw new \InvalidArgumentException('members[] is required for warish application.');
+                    }
+                    $memberPost = $normalizeWarishMembersForSubmit($members);
+                    unset($payload['members']);
+                    foreach ($memberPost as $k => $v) { $payload[$k] = $v; }
+                    $residentRaw = strtolower(trim((string)($payload['resident'] ?? '')));
+                    $payload['resident'] = ['permanent'=>'permanent','temporary'=>'temporary','স্থায়ী'=>'permanent','স্থায়ী'=>'permanent','অস্থায়ী'=>'temporary','অস্থায়ী'=>'temporary',''=>'permanent'][$residentRaw] ?? 'permanent';
+                    $maritalRaw = strtolower(trim((string)($payload['marital_status'] ?? '')));
+                    $payload['marital_status'] = ['single'=>'Single','unmarried'=>'Single','অবিবাহিত'=>'Single','married'=>'Married','বিবাহিত'=>'Married','divorced'=>'Divorced','তালাকপ্রাপ্ত'=>'Divorced','widowed'=>'Widowed','বিধবা'=>'Widowed','বিপত্নীক'=>'Widowed','other'=>'Other','অন্যান্য'=>'Other',''=>'Single'][$maritalRaw] ?? 'Other';
+                    $result = $mcpAppService->submitApplication($payload, [], 'warish');
+                    if (($result['status'] ?? '') !== 'success') {
+                        throw new \RuntimeException($result['message'] ?? 'Warish application submission failed.');
+                    }
+                    $success++;
+                    $results[] = ['index' => $idx, 'status' => 'success', 'application_id' => $result['application_id'] ?? null, 'message' => $result['message'] ?? 'Submitted'];
+                } catch (\Throwable $e) {
+                    $failed++;
+                    $results[] = ['index' => $idx, 'status' => 'error', 'message' => $e->getMessage()];
+                }
+            }
+            return ['total' => count($apps), 'success' => $success, 'failed' => $failed, 'results' => $results];
+
+        case 'submit_trade_license_application':
+            $certificateType = 'trade';
+            if (empty($args['union_code']) || (empty($args['name_bn']) && empty($args['name_en']))) {
+                throw new \InvalidArgumentException('union_code and name_bn (or name_en) are required.');
+            }
+            if (empty($args['business_name_bn']) && empty($args['business_name_en'])) {
+                throw new \InvalidArgumentException('business_name_bn (or business_name_en) is required for trade license.');
+            }
+            $postData = $args;
+            unset($postData['certificate_type']);
+            $residentRaw = strtolower(trim((string)($postData['resident'] ?? '')));
+            $postData['resident'] = ['permanent'=>'permanent','temporary'=>'temporary','স্থায়ী'=>'permanent','স্থায়ী'=>'permanent','অস্থায়ী'=>'temporary','অস্থায়ী'=>'temporary',''=>'permanent'][$residentRaw] ?? 'permanent';
+            $maritalRaw = strtolower(trim((string)($postData['marital_status'] ?? '')));
+            $postData['marital_status'] = ['single'=>'Single','unmarried'=>'Single','অবিবাহিত'=>'Single','married'=>'Married','বিবাহিত'=>'Married','divorced'=>'Divorced','তালাকপ্রাপ্ত'=>'Divorced','widowed'=>'Widowed','বিধবা'=>'Widowed','বিপত্নীক'=>'Widowed','other'=>'Other','অন্যান্য'=>'Other',''=>'Single'][$maritalRaw] ?? 'Other';
+            $result = $mcpAppService->submitApplication($postData, [], $certificateType);
+            if (($result['status'] ?? '') !== 'success') {
+                throw new \RuntimeException($result['message'] ?? 'Trade license application submission failed.');
+            }
+            return $result;
 
         default:
             throw new \InvalidArgumentException("Unknown tool: {$toolName}");
