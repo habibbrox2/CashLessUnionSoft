@@ -701,7 +701,28 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
             if (empty($args['union_code']) || (empty($args['name_bn']) && empty($args['name_en']))) {
                 throw new \InvalidArgumentException('union_code and name_bn (or name_en) are required.');
             }
-            $result = $mcpAppService->submitApplication($args, [], $certificateType);
+
+            // MCP-only normalization (do not alter shared web-form submission path).
+            $postData = $args;
+            $residentRaw = strtolower(trim((string)($postData['resident'] ?? '')));
+            $residentMap = [
+                'permanent' => 'permanent', 'temporary' => 'temporary',
+                'স্থায়ী' => 'permanent', 'স্থায়ী' => 'permanent', 'permanent resident' => 'permanent',
+                'অস্থায়ী' => 'temporary', 'অস্থায়ী' => 'temporary', '' => 'permanent',
+            ];
+            $postData['resident'] = $residentMap[$residentRaw] ?? 'permanent';
+
+            $maritalRaw = strtolower(trim((string)($postData['marital_status'] ?? '')));
+            $maritalMap = [
+                'single' => 'Single', 'unmarried' => 'Single', 'অবিবাহিত' => 'Single',
+                'married' => 'Married', 'বিবাহিত' => 'Married',
+                'divorced' => 'Divorced', 'তালাকপ্রাপ্ত' => 'Divorced',
+                'widowed' => 'Widowed', 'বিধবা' => 'Widowed', 'বিপত্নীক' => 'Widowed',
+                'other' => 'Other', 'অন্যান্য' => 'Other', '' => 'Single',
+            ];
+            $postData['marital_status'] = $maritalMap[$maritalRaw] ?? 'Other';
+
+            $result = $mcpAppService->submitApplication($postData, [], $certificateType);
             if (($result['status'] ?? '') !== 'success') {
                 throw new \RuntimeException($result['message'] ?? 'Application submission failed.');
             }
