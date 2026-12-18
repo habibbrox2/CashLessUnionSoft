@@ -74,7 +74,8 @@ class SqlMigrationModel
     public function isDangerousQuery(string $query): bool
     {
         return (bool) preg_match(
-            '/\\b(?:DROP\\s+(?:TABLE|DATABASE)(?:\\s+IF\\s+EXISTS)?|TRUNCATE\\b|ALTER\\s+TABLE\\b|RENAME\\s+TABLE\\b|DELETE\\b|UPDATE\\b)\\b/i',
+        // Anchor to statement start so ON DELETE/ON UPDATE inside CREATE TABLE is not misclassified.
+            '/^\s*(?:DROP\s+(?:TABLE|DATABASE)(?:\s+IF\s+EXISTS)?|TRUNCATE\b|ALTER\s+TABLE\b|RENAME\s+TABLE\b|DELETE\b|UPDATE\b)\b/i',
             $query
         );
     }
@@ -82,8 +83,8 @@ class SqlMigrationModel
     /** Extract table name from SQL query */
     public function extractTableName(string $query): ?string
     {
-        if (preg_match('/(TABLE|FROM)\s+`?([a-zA-Z0-9_]+)`?/i', $query, $matches)) {
-            return $matches[2] ?? null;
+        if (preg_match('/\b(?:TABLE|FROM|INTO|UPDATE)\s+(?:IF\s+NOT\s+EXISTS\s+|IF\s+EXISTS\s+)?`?([a-zA-Z0-9_]+)`?/i', $query, $matches)) {
+            return $matches[1] ?? null;
         }
         return null;
     }
@@ -206,7 +207,7 @@ class SqlMigrationModel
                 && file_exists($backupFile)
                 && filesize($backupFile) > 0;
         } catch (Throwable) {
-            // exec() disabled in php.ini etc. — caller falls back to phpDump.
+            // exec() disabled in php.ini etc. â€” caller falls back to phpDump.
             return false;
         }
     }
@@ -331,7 +332,7 @@ class SqlMigrationModel
 
             if ($this->runMysqldump($backupFile, $table) || $this->phpDump($backupFile, $table)) {
                 @chmod($backupFile, 0600);
-                $this->executionLog[] = "📦 Backup created: {$backupFile}";
+                $this->executionLog[] = "ðŸ“¦ Backup created: {$backupFile}";
                 return $backupFile;
             }
 
@@ -356,14 +357,14 @@ class SqlMigrationModel
                     'status' => 'success',
                     'message' => 'Executed successfully'
                 ];
-                $this->executionLog[] = "✓ Safe Query executed";
+                $this->executionLog[] = "âœ“ Safe Query executed";
             } catch (Exception $e) {
                 $results[] = [
                     'query' => $query,
                     'status' => 'error',
                     'message' => $this->mysqli->error
                 ];
-                $this->executionLog[] = "✗ Error in Query: " . $this->mysqli->error;
+                $this->executionLog[] = "âœ— Error in Query: " . $this->mysqli->error;
             }
         }
 
@@ -386,7 +387,7 @@ class SqlMigrationModel
                 if ($table) {
                     $backupFile = $this->backupTable($table);
                     if ($backupFile) {
-                        $this->executionLog[] = "📦 Pre-migration backup: {$backupFile}";
+                        $this->executionLog[] = "ðŸ“¦ Pre-migration backup: {$backupFile}";
                     }
                 }
                 if (!$backupFile) {
@@ -397,7 +398,7 @@ class SqlMigrationModel
                         'status' => 'skipped_no_backup',
                         'message' => 'Dangerous query NOT executed: no verified backup (table: ' . ($table ?? 'unknown') . ')'
                     ];
-                    $this->executionLog[] = "⛔ Skipped dangerous query (no backup): " . substr($query, 0, 50) . "...";
+                    $this->executionLog[] = "â›” Skipped dangerous query (no backup): " . substr($query, 0, 50) . "...";
                     continue;
                 }
 
@@ -411,11 +412,11 @@ class SqlMigrationModel
                     'status' => 'success',
                     'message' => 'Executed with automatic backup'
                 ];
-                $this->executionLog[] = "⚠️ Dangerous query executed with backup: " . substr($query, 0, 50) . "...";
+                $this->executionLog[] = "âš ï¸ Dangerous query executed with backup: " . substr($query, 0, 50) . "...";
                 
             } catch (Throwable $e) {
                 // STEP 3: If execution fails, attempt rollback from backup
-                $this->executionLog[] = "✗ Error in Dangerous Query: " . $this->mysqli->error;
+                $this->executionLog[] = "âœ— Error in Dangerous Query: " . $this->mysqli->error;
                 
                 // Attempt rollback if backup exists
                 if ($backupFile && file_exists($backupFile)) {
@@ -450,12 +451,12 @@ class SqlMigrationModel
         if (!$table || !preg_match('/^[a-zA-Z0-9_]+$/', $table)) {
             return false;
         }
-        $this->executionLog[] = "🔄 Attempting rollback from: {$backupFile}";
+        $this->executionLog[] = "ðŸ”„ Attempting rollback from: {$backupFile}";
 
         $backupContent = @file_get_contents($backupFile);
         if ($backupContent === false || $backupContent === ''
             || !preg_match('/CREATE TABLE[^;]*`' . preg_quote($table, '/') . '`/i', $backupContent)) {
-            $this->executionLog[] = "⛔ Rollback aborted: backup payload missing/unusable for {$table} (manual restore required)";
+            $this->executionLog[] = "â›” Rollback aborted: backup payload missing/unusable for {$table} (manual restore required)";
             error_log("Rollback aborted: cannot verify dump payload for {$table}");
             return false;
         }
@@ -479,9 +480,9 @@ class SqlMigrationModel
             }
 
             $rollbackSuccess = true;
-            $this->executionLog[] = "✓ Rollback completed from backup for {$table}";
+            $this->executionLog[] = "âœ“ Rollback completed from backup for {$table}";
         } catch (Throwable $e) {
-            $this->executionLog[] = "⛔ Rollback FAILED for {$table}: {$e->getMessage()} (manual restore required from {$backupFile})";
+            $this->executionLog[] = "â›” Rollback FAILED for {$table}: {$e->getMessage()} (manual restore required from {$backupFile})";
             error_log("Rollback error: " . $e->getMessage());
             $rollbackSuccess = false;
         } finally {
@@ -494,7 +495,7 @@ class SqlMigrationModel
         return $rollbackSuccess;
     }
 
-    /** Execute queries in FILE ORDER (never reorder safe before dangerous —
+    /** Execute queries in FILE ORDER (never reorder safe before dangerous â€”
      *  e.g. `DELETE ...; INSERT ...` must stay in that sequence).
      *  Dangerous statements get a per-table backup first and are skipped
      *  entirely when no verified backup could be taken. */
@@ -621,7 +622,7 @@ class SqlMigrationModel
             // Note: $name kept for backward compatibility; dump uses configured DB_NAME.
             if ($this->runMysqldump($backupFile, null) || $this->phpDump($backupFile, null)) {
                 @chmod($backupFile, 0600);
-                $this->executionLog[] = "💾 Full database backup: {$backupFile}";
+                $this->executionLog[] = "ðŸ’¾ Full database backup: {$backupFile}";
                 return $backupFile;
             }
 
@@ -690,7 +691,7 @@ class SqlMigrationModel
 
         try {
             // STEP 1: Pre-migration backup (critical for production safety)
-            $this->executionLog[] = "🔒 Starting pre-migration backup process...";
+            $this->executionLog[] = "ðŸ”’ Starting pre-migration backup process...";
             
             $fullBackup = $this->backupDatabase();
             if ($fullBackup) {
@@ -800,7 +801,7 @@ class SqlMigrationModel
                 $resultExec = $this->mysqli->query($item['query']);
 
                 if ($resultExec) {
-                    $result['execution_log'][] = "↩️ Rolled back: " . substr($item['query'], 0, 50) . "...";
+                    $result['execution_log'][] = "â†©ï¸ Rolled back: " . substr($item['query'], 0, 50) . "...";
                 } else {
                     $allOk = false;
                     $result['errors'][] = "Rollback query failed: " . $this->mysqli->error;
@@ -849,7 +850,7 @@ class SqlMigrationModel
         $content .= "\n";
         $content .= "// Check if table exists\n";
         $content .= "if ($mysqli->query('SHOW TABLES LIKE '{$tableName}')->num_rows === 0) {\n";
-        $content .= "    echo '❌ Table {$tableName} does not exist\\n';\n";
+        $content .= "    echo 'âŒ Table {$tableName} does not exist\\n';\n";
         $content .= "    exit(1);\n";
         $content .= "}\n";
         $content .= "\n";
@@ -867,7 +868,7 @@ class SqlMigrationModel
         $content .= "        \$sql = \"INSERT INTO \\\`{$tableName}\\\` (\$colNames) VALUES (\$valNames);\";\n";
         $content .= "        $mysqli->query(\$sql);\n";
         $content .= "    }\n";
-        $content .= "    echo '✅ Default data seeded into {$tableName} table\\n';\n";
+        $content .= "    echo 'âœ… Default data seeded into {$tableName} table\\n';\n";
         $content .= "}\n";
         $content .= "\n";
         $content .= "// Close connection\n";
@@ -896,10 +897,10 @@ class SqlMigrationModel
 
             require_once $seederFile;
             $result['success'] = true;
-            $result['message'] = "✅ Seeder executed successfully for: {$tableName}";
+            $result['message'] = "âœ… Seeder executed successfully for: {$tableName}";
 
         } catch (Exception $e) {
-            $result['message'] = "❌ Seeder error: " . $e->getMessage();
+            $result['message'] = "âŒ Seeder error: " . $e->getMessage();
         }
 
         return $result;
