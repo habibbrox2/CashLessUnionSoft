@@ -1325,7 +1325,7 @@ $router->post('/oauth/authorize', function () use ($renderOauthAuthorizePage, $m
     $clientId = trim((string)($_POST['client_id'] ?? ''));
     $redirectUri = trim((string)($_POST['redirect_uri'] ?? ''));
     $state = (string)($_POST['state'] ?? '');
-    if (strlen($state) > 512) {
+    if (strlen($state) > 4096) {
         http_response_code(400);
         echo 'Invalid state parameter.';
         return;
