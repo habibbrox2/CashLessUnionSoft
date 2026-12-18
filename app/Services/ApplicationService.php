@@ -673,7 +673,7 @@ class ApplicationService
         $union_id = $union['union_id'] ?? null;
 
         if (empty($union_code) || empty($union_id)) {
-            return ['status' => 'error', 'message' => 'ইউনিয়ন নির্বাচন করুন। ইউনিয়ন কোড পাওয়া যায়নি।'];
+            return ['status' => 'error', 'message' => 'ইউনিয়ন কোড সঠিক নয় বা পাওয়া যায়নি। সঠিক union_code দিন।'];
         }
 
         // --- Resolve union fields (auto-derive from upazila if not provided) ---

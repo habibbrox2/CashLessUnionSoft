@@ -427,8 +427,24 @@ if (!function_exists('handleMcpJsonRpcRequest')) {
                             'error' => ['code' => 'invalid_arguments', 'retryable' => false],
                         ]),
                     ];
+                } catch (\RuntimeException $e) {
+                    // Business/application error with an authored message; safe to expose.
+                    error_log('MCP tool runtime error [' . $toolName . ']: ' . $e->getMessage());
+                    return [
+                        'httpStatus' => 200,
+                        'body' => mcpJsonRpcResult($id, [
+                            'content' => [
+                                [
+                                    'type' => 'text',
+                                    'text' => $e->getMessage(),
+                                ],
+                            ],
+                            'isError' => true,
+                            'error' => ['code' => 'tool_runtime_error', 'retryable' => false],
+                        ]),
+                    ];
                 } catch (\Throwable $e) {
-                    // Log full error internally, return sanitized message to client
+                    // Log full error internally. MCP is admin-authenticated; include message for debugging.
                     error_log('MCP tool call error [' . $toolName . ']: ' . $e->getMessage());
                     return [
                         'httpStatus' => 200,
@@ -436,7 +452,7 @@ if (!function_exists('handleMcpJsonRpcRequest')) {
                             'content' => [
                                 [
                                     'type' => 'text',
-                                    'text' => 'Tool execution failed.',
+                                    'text' => 'Tool execution failed: ' . $e->getMessage(),
                                 ],
                             ],
                             'isError' => true,
