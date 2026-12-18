@@ -1437,15 +1437,24 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
  * Audit wrapper: log every MCP tool invocation server-side (sanitized:
  * tool name, actor mode, duration, outcome class only — never arguments).
  */
-$mcpAuditedExecutor = function (string $toolName, array $args) use ($mcpToolExecutor): array {
+$mcpAuditedExecutor = function (string $toolName, array $args) use ($mcpToolExecutor, $mysqli): array {
     $started = microtime(true);
-    $actor = !empty($_SESSION['user_id']) ? 'user:' . (int)$_SESSION['user_id'] : 'mcp-api-token';
+    $actorType = !empty($_SESSION['user_id']) ? 'session_admin' : 'bearer_token';
+    $actorId = !empty($_SESSION['user_id']) ? (string)(int)$_SESSION['user_id'] : null;
     try {
         $result = $mcpToolExecutor($toolName, $args);
-        error_log(sprintf('MCP_AUDIT tool=%s actor=%s ok=1 ms=%.1f', $toolName, $actor, (microtime(true) - $started) * 1000));
+        $ms = (microtime(true) - $started) * 1000;
+        error_log(sprintf('MCP_AUDIT tool=%s actor=%s ok=1 ms=%.1f', $toolName, $actorType . ':' . ($actorId ?? 'token'), $ms));
+        if (function_exists('mcpAuditLog')) {
+            mcpAuditLog($mysqli, ['event_type' => 'tool_call', 'method_name' => 'tools/call', 'tool_name' => $toolName, 'actor_type' => $actorType, 'actor_id' => $actorId, 'ok' => 1, 'http_status' => 200, 'duration_ms' => $ms]);
+        }
         return $result;
     } catch (\Throwable $e) {
-        error_log(sprintf('MCP_AUDIT tool=%s actor=%s ok=0 ms=%.1f err=%s', $toolName, $actor, (microtime(true) - $started) * 1000, get_class($e)));
+        $ms = (microtime(true) - $started) * 1000;
+        error_log(sprintf('MCP_AUDIT tool=%s actor=%s ok=0 ms=%.1f err=%s', $toolName, $actorType . ':' . ($actorId ?? 'token'), $ms, get_class($e)));
+        if (function_exists('mcpAuditLog')) {
+            mcpAuditLog($mysqli, ['event_type' => 'tool_call', 'method_name' => 'tools/call', 'tool_name' => $toolName, 'actor_type' => $actorType, 'actor_id' => $actorId, 'ok' => 0, 'http_status' => 200, 'duration_ms' => $ms, 'error_class' => get_class($e), 'error_code' => 'tool_error']);
+        }
         throw $e;
     }
 };

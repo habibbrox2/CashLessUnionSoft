@@ -563,6 +563,60 @@ if (!function_exists('mcpJsonRpcError')) {
     }
 }
 
+if (!function_exists('mcpAuditLog')) {
+    function mcpAuditLog($mysqli, array $event): void
+    {
+        try {
+            if (!($mysqli instanceof mysqli)) return;
+            $sql = "INSERT INTO mcp_audit_logs (event_type, method_name, tool_name, actor_type, actor_id, client_id, ip_address, user_agent, ok, http_status, duration_ms, error_code, error_class, meta_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            $stmt = $mysqli->prepare($sql);
+            if (!$stmt) return;
+            $eventType = substr((string)($event['event_type'] ?? 'unknown'), 0, 50);
+            $methodName = isset($event['method_name']) ? substr((string)$event['method_name'], 0, 100) : null;
+            $toolName = isset($event['tool_name']) ? substr((string)$event['tool_name'], 0, 100) : null;
+            $actorType = isset($event['actor_type']) ? substr((string)$event['actor_type'], 0, 30) : null;
+            $actorId = isset($event['actor_id']) ? substr((string)$event['actor_id'], 0, 100) : null;
+            $clientId = isset($event['client_id']) ? substr((string)$event['client_id'], 0, 64) : null;
+            $ip = substr((string)($event['ip_address'] ?? ($_SERVER['REMOTE_ADDR'] ?? '')), 0, 45);
+            $ua = substr((string)($event['user_agent'] ?? ($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 255);
+            $ok = !empty($event['ok']) ? 1 : 0;
+            $httpStatus = isset($event['http_status']) ? (int)$event['http_status'] : null;
+            $durationMs = isset($event['duration_ms']) ? (float)$event['duration_ms'] : null;
+            $errorCode = isset($event['error_code']) ? substr((string)$event['error_code'], 0, 100) : null;
+            $errorClass = isset($event['error_class']) ? substr((string)$event['error_class'], 0, 100) : null;
+            $meta = $event['meta'] ?? null;
+            if (is_array($meta)) {
+                unset($meta['token'], $meta['access_token'], $meta['refresh_token'], $meta['authorization'], $meta['password'], $meta['client_secret']);
+                $metaJson = json_encode($meta, JSON_UNESCAPED_UNICODE);
+            } else {
+                $metaJson = null;
+            }
+            $stmt->bind_param(
+                'ssssssssiidsss',
+                $eventType,
+                $methodName,
+                $toolName,
+                $actorType,
+                $actorId,
+                $clientId,
+                $ip,
+                $ua,
+                $ok,
+                $httpStatus,
+                $durationMs,
+                $errorCode,
+                $errorClass,
+                $metaJson
+            );
+            $stmt->execute();
+            $stmt->close();
+        } catch (\Throwable $e) {
+            error_log('MCP audit log write failed: ' . $e->getMessage());
+        }
+    }
+}
+
 if (!function_exists('handleMcpJsonRpcRequest')) {
     /**
      * Dispatch a decoded JSON-RPC 2.0 request for MCP.
