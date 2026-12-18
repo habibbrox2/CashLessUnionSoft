@@ -376,7 +376,7 @@ if (!function_exists('createSeederFile')) {
         $content .= "$mysqli->set_charset('utf8mb4');\n";
         $content .= "\n";
         $content .= "// Verify table exists\n";
-        $content .= "if ($mysqli->query('SHOW TABLES LIKE '{$tableName}'")->num_rows === 0) {\n";
+        $content .= 'if ($mysqli->query("SHOW TABLES LIKE \'' . $tableName . '\'")->num_rows === 0) {' . "\n";
         $content .= "    echo '❌ Table {$tableName} does not exist. Run migration first.\\n';\n";
         $content .= "    exit(1);\n";
         $content .= "}\n";

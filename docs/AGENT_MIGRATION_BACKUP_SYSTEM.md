@@ -361,71 +361,69 @@ Your workflow automatically:
 
 ---
 
-## 🔧 GitHub Actions Integration
+## 🔧 GitHub Actions Integration (as implemented in deploy.yml)
 
-### Add to Your Workflow
+> **Critical fact:** the GitHub runner **cannot** reach the production
+> database. On cPanel `DB_HOST=localhost` means the DB only exists on the
+> server. Any `mysqldump`/PHP backup step that runs *on the runner* is
+> useless. Therefore `.github/workflows/deploy.yml` runs, **after** the
+> FTP deploy, remote steps over SSH that execute
+> `scripts/run_migrations.php` **on the server**, where `.env` points at
+> the real (localhost) database. No new secret is required: the steps use
+> the existing `SSH_HOST` / `SSH_PASSWORD` / `SSH_PORT` secrets and derive
+> the SSH username from `SSH_USERNAME` if present, else from the user part
+> of `FTP_USERNAME` (text before `@`).
 
-`.github/workflows/deploy.yml` - Add these steps:
+### Dispatch inputs (`workflow_dispatch`)
 
-```yaml
-# Pre-deployment: Pre-migration backup
-- name: Pre-Migration Database Backup
-  if: always() && github.ref == 'refs/heads/main'
-  run: |
-    php -r "
-    require 'config/config.php';
-    \$mysqli = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);
-    \$mysqli->set_charset('utf8mb4');
-    \$model = new SqlMigrationModel(\$mysqli);
-    \$backup = \$model->backupDatabase();
-    echo \$backup ? '✅ Backup: ' . basename(\$backup) : '⚠️ Backup skipped';
-    "
+| Input | Default | Effect |
+|-------|---------|--------|
+| `environment` | `production` | Existing behaviour |
+| `database_backup` | `true` | After FTP deploy: `php scripts/run_migrations.php backup` via SSH. **Best-effort** (`continue-on-error: true`) — a failed SSH/backup never breaks the live deploy; it is logged as a warning. |
+| `run_migrations` | `false` | Only when explicitly `true`: `run_migrations.php migrate` via SSH. Takes ONE verified full backup first, then applies only pending `database/migrations/*.sql` files (tracked in `schema_migrations`). Failure fails the run (alert) and leaves the backup for restore. |
+| `run_seeders` | `false` | Only when `true`: `run_migrations.php seed` via SSH. |
+| `verify_site` | `true` | After deploy: `curl` the live URL (`vars.PRODUCTION_URL` or `https://lgdhaka.co`) with retries; HTTP 200/301/302/307/308/403 counts as reachable (403 = CDN/WAF bot protection from runner IPs). Otherwise the run fails so it is noticed. |
 
-# Migration (optional - if needed)
-- name: Run Database Migration
-  if: always() && contains(github.event.head_commit.message, '[migrate]')
-  run: |
-    php -r "
-    require 'app/Helpers/migration_helper.php';
-    \$result = runMigrationSafe('20261218_create_new_table', 'up');
-    if (\$result['success']) {
-        echo '✅ Migration: ' . \$result['message'];
-    } else {
-        echo '❌ Migration failed: ' . implode(', ', \$result['errors']);
-    }
-    "
+Trigger with the GitHub CLI (no new secret needed):
 
-# Post-deployment: Verification
-- name: Post-Migration Verification
-  if: always()
-  run: |
-    php -r "
-    require 'config/config.php';
-    \$mysqli = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);
-    \$mysqli->set_charset('utf8mb4');
-    \$model = new SqlMigrationModel(\$mysqli);
-    \$stats = \$model->getDatabaseStats();
-    echo \"📊 Tables: \${stats['tables']}, Size: \${stats['size_mb']} MB\\n\";
-    
-    // Check site health
-    \$code = curl -s -o /dev/null -w '%{http_code}' https://yourdomain.com/;
-    echo \"🌐 Website status: \$code\\n\";
-    "
-```
-
-### Workflow Triggers
-
-**Trigger migration with commit message:**
 ```bash
-git commit -m "[migrate] Add users table with profile fields"
-git push origin main
+gh workflow run deploy.yml -f environment=production -f database_backup=true -f run_migrations=false -f verify_site=true
 ```
 
-This will automatically:
-1. Run pre-migration backup
-2. Apply the migration
-3. Verify success
-4. Report in GitHub Actions
+### First-time adoption on the live database (IMPORTANT)
+
+Existing `database/migrations/*.sql` files were applied manually in the
+past, so `schema_migrations` starts out empty. Running `migrate` before
+recording a baseline would re-execute old files. Once, on the server:
+
+```bash
+php scripts/run_migrations.php baseline   # backup first, then records
+                                          # existing files as applied
+                                          # WITHOUT executing them
+php scripts/run_migrations.php status     # verify: all applied
+```
+
+After the baseline, dispatch with `-f run_migrations=true` to auto-apply
+only **new** migration files on future deploys. Keep `run_migrations=false`
+for ordinary code-only deploys.
+
+### Server-side CLI (`scripts/run_migrations.php`)
+
+```bash
+php scripts/run_migrations.php backup            # full backup + prune (>BACKUP_RETENTION days)
+php scripts/run_migrations.php status            # files vs schema_migrations
+php scripts/run_migrations.php migrate           # backup, then pending *.sql (idempotent)
+php scripts/run_migrations.php migrate --dry-run # list pending only, nothing runs
+php scripts/run_migrations.php baseline          # backup, record existing files, execute nothing
+php scripts/run_migrations.php seed [table ...]  # storage/seeders/*_seeder.php
+```
+
+Backups land in `storage/db_backups/` on the server (excluded from FTP
+deploy, so deploys never overwrite/delete them). `SqlMigrationModel::
+backupDatabase()` tries `mysqldump` first (with `--port`, correct
+`db [table]` argument order) and falls back to a pure-PHP dump when the
+binary is unavailable. `migrateUp()` aborts if the pre-migration backup
+fails — it never migrates without a verified backup.
 
 ---
 
@@ -575,7 +573,7 @@ if (count(\$backups) > 0) {
 
 ### 1. Migration Workflow
 ```
-Feature Branch → Test on Staging → Commit with [migrate] tag → Push → Automatic backup + migration → Verify → Merge
+Feature Branch → PR → CI → Merge to main → gh workflow run deploy.yml -f run_migrations=true (backup first, pending-only) → Live-site verification
 ```
 
 ### 2. Seeder Guidelines

@@ -11,6 +11,31 @@ on:
         options:
           - production
           - staging
+      database_backup:
+        description: >-
+          Run a full database backup on the server via SSH after deploy
+          (best-effort, uses existing SSH_* secrets; no new secret needed)
+        required: false
+        default: true
+        type: boolean
+      run_migrations:
+        description: >-
+          Apply pending database/migrations/*.sql on the server via SSH.
+          A full backup is taken first; only NEW files run (see
+          schema_migrations). Run `baseline` once before first enabling.
+        required: false
+        default: false
+        type: boolean
+      run_seeders:
+        description: Run storage/seeders/*_seeder.php on the server via SSH
+        required: false
+        default: false
+        type: boolean
+      verify_site:
+        description: Verify the live site responds (HTTP 2xx/3xx) after deploy
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -298,6 +323,8 @@ jobs:
             config/*-serviceaccount*.json
             storage/logs/**
             storage/cache/**
+            storage/db_backups/**
+            database/backups/**
             vendor/**/.github
             vendor/**/.github/**
             vendor/**/.git*
@@ -307,6 +334,148 @@ jobs:
             *.md
             .editorconfig
 
+      # Full DB backup ON THE SERVER (production DB is localhost there, so
+      # mysqldump/php-dump must run via SSH, not on the runner).
+      # Best-effort: uses existing SSH_* secrets, username derived from
+      # SSH_USERNAME (if ever added) else FTP_USERNAME user part.
+      # No new secret is required; failure here never breaks the deploy.
+      - name: Remote database backup (SSH, best-effort)
+        if: ${{ inputs.database_backup == true || inputs.database_backup == 'true' }}
+        continue-on-error: true
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_USERNAME_SECRET: ${{ secrets.SSH_USERNAME }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+        shell: bash
+        run: |
+          set -u
+          if [ -z "${SSH_HOST}" ] || [ -z "${SSH_PASSWORD}" ]; then
+            echo "::warning::SSH_HOST/SSH_PASSWORD secret missing - skipping remote database backup (deployment unaffected)."
+            exit 0
+          fi
+          SSH_USER="${SSH_USERNAME_SECRET:-}"
+          if [ -z "$SSH_USER" ]; then
+            SSH_USER="${FTP_USERNAME%%@*}"
+          fi
+          if [ -z "$SSH_USER" ]; then
+            echo "::warning::Cannot derive SSH username - skipping remote database backup."
+            exit 0
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass >/dev/null 2>&1 || true
+          REMOTE_CMD='cd "$HOME/public_html" 2>/dev/null || cd "$HOME/www" 2>/dev/null || cd "$HOME"; php scripts/run_migrations.php backup'
+          echo "Running remote backup as ${SSH_USER}@${SSH_HOST}:${SSH_PORT} ..."
+          SSHPASS="$SSH_PASSWORD" sshpass -e ssh -p "$SSH_PORT" \
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 \
+            "${SSH_USER}@${SSH_HOST}" "$REMOTE_CMD" \
+            || echo "::warning::Remote backup via SSH failed (non-fatal; deployment unaffected)."
+
+      # Migrations run ONLY when explicitly requested at dispatch time.
+      # scripts/run_migrations.php takes a verified full backup first and
+      # applies only pending files (tracked in schema_migrations).
+      # First adoption on the live DB: run `baseline` on the server once
+      # (php scripts/run_migrations.php baseline) so already-applied
+      # *.sql files are not re-executed. Failure here fails the run (alert),
+      # the pre-migration backup remains available for restore.
+      - name: Remote database migrations (SSH)
+        if: ${{ inputs.run_migrations == true || inputs.run_migrations == 'true' }}
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_USERNAME_SECRET: ${{ secrets.SSH_USERNAME }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+        shell: bash
+        run: |
+          set -u
+          if [ -z "${SSH_HOST}" ] || [ -z "${SSH_PASSWORD}" ]; then
+            echo "::error::run_migrations was requested but SSH_HOST/SSH_PASSWORD secrets are missing."
+            exit 1
+          fi
+          SSH_USER="${SSH_USERNAME_SECRET:-}"
+          if [ -z "$SSH_USER" ]; then
+            SSH_USER="${FTP_USERNAME%%@*}"
+          fi
+          if [ -z "$SSH_USER" ]; then
+            echo "::error::run_migrations was requested but no SSH username can be derived."
+            exit 1
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass >/dev/null 2>&1 || true
+          REMOTE_CMD='cd "$HOME/public_html" 2>/dev/null || cd "$HOME/www" 2>/dev/null || cd "$HOME"; php scripts/run_migrations.php migrate'
+          echo "Running remote migrations as ${SSH_USER}@${SSH_HOST}:${SSH_PORT} ..."
+          SSHPASS="$SSH_PASSWORD" sshpass -e ssh -p "$SSH_PORT" \
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 \
+            "${SSH_USER}@${SSH_HOST}" "$REMOTE_CMD"
+
+      - name: Remote seeders (SSH)
+        if: ${{ inputs.run_seeders == true || inputs.run_seeders == 'true' }}
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_USERNAME_SECRET: ${{ secrets.SSH_USERNAME }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+        shell: bash
+        run: |
+          set -u
+          if [ -z "${SSH_HOST}" ] || [ -z "${SSH_PASSWORD}" ]; then
+            echo "::error::run_seeders was requested but SSH_HOST/SSH_PASSWORD secrets are missing."
+            exit 1
+          fi
+          SSH_USER="${SSH_USERNAME_SECRET:-}"
+          if [ -z "$SSH_USER" ]; then
+            SSH_USER="${FTP_USERNAME%%@*}"
+          fi
+          if [ -z "$SSH_USER" ]; then
+            echo "::error::run_seeders was requested but no SSH username can be derived."
+            exit 1
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass >/dev/null 2>&1 || true
+          REMOTE_CMD='cd "$HOME/public_html" 2>/dev/null || cd "$HOME/www" 2>/dev/null || cd "$HOME"; php scripts/run_migrations.php seed'
+          echo "Running remote seeders as ${SSH_USER}@${SSH_HOST}:${SSH_PORT} ..."
+          SSHPASS="$SSH_PASSWORD" sshpass -e ssh -p "$SSH_PORT" \
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 \
+            "${SSH_USER}@${SSH_HOST}" "$REMOTE_CMD"
+
+      # Independent live check: the deployed site must answer HTTP.
+      # 403 is treated as reachable (CDN/WAF bot protection from runner IPs);
+      # anything else after retries fails the run so it is noticed.
+      - name: Verify production site is live
+        if: ${{ inputs.verify_site == true || inputs.verify_site == 'true' }}
+        env:
+          SITE_URL: ${{ vars.PRODUCTION_URL || 'https://lgdhaka.co' }}
+        shell: bash
+        run: |
+          set -u
+          URL="${SITE_URL%/}/"
+          echo "Verifying live site: $URL (environment: $DEPLOY_ENVIRONMENT)"
+          ok=""
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -L --max-time 20 "$URL" || echo 000)
+            echo "Attempt $i: HTTP $code"
+            case "$code" in
+              200|301|302|307|308|403)
+                ok="$code"
+                break
+                ;;
+            esac
+            sleep 10
+          done
+          if [ -z "$ok" ]; then
+            echo "::error::Live site did not respond with HTTP 2xx/3xx/403 after deploy: $URL"
+            exit 1
+          fi
+          {
+            echo "## Live site verification"
+            echo
+            echo "- URL: $URL"
+            echo "- Final HTTP status: $ok"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "✅ Live site reachable (HTTP $ok): $URL"
 
       - name: Archive remote logs
         if: always()
@@ -323,6 +492,10 @@ jobs:
           JOB_STATUS: ${{ job.status }}
           DEPLOY_BRANCH: ${{ github.ref_name }}
           DEPLOY_COMMIT: ${{ github.sha }}
+          INPUT_DATABASE_BACKUP: ${{ inputs.database_backup }}
+          INPUT_RUN_MIGRATIONS: ${{ inputs.run_migrations }}
+          INPUT_RUN_SEEDERS: ${{ inputs.run_seeders }}
+          INPUT_VERIFY_SITE: ${{ inputs.verify_site }}
         run: |
           {
             echo "## Deployment $JOB_STATUS"
@@ -330,6 +503,10 @@ jobs:
             echo "- Environment: $DEPLOY_ENVIRONMENT"
             echo "- Branch: $DEPLOY_BRANCH"
             echo "- Commit: \`$DEPLOY_COMMIT\`"
+            echo "- Database backup (SSH): $INPUT_DATABASE_BACKUP"
+            echo "- Migrations run: $INPUT_RUN_MIGRATIONS"
+            echo "- Seeders run: $INPUT_RUN_SEEDERS"
+            echo "- Live verification: $INPUT_VERIFY_SITE"
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$JOB_STATUS" = success ]; then
             echo 'Deployment completed successfully.'

@@ -141,44 +141,133 @@ class SqlMigrationModel
         ];
     }
 
-    /** Backup a table using mysqldump */
+    /** Resolve mysqldump binary: configured path if it exists, else PATH lookup name */
+    private function mysqldumpBinary(): string
+    {
+        if (defined('MYSQLDUMP_PATH') && is_string(MYSQLDUMP_PATH) && MYSQLDUMP_PATH !== '' && file_exists(MYSQLDUMP_PATH)) {
+            return '"' . MYSQLDUMP_PATH . '"';
+        }
+        return 'mysqldump';
+    }
+
+    private function dbPort(): int
+    {
+        return defined('DB_PORT') ? (int)DB_PORT : 3306;
+    }
+
+    /** Run mysqldump; returns true only when a non-empty file was produced */
+    private function runMysqldump(string $backupFile, ?string $table): bool
+    {
+        // mysqldump syntax: mysqldump [options] db_name [table ...]
+        $extra = $table !== null ? ' ' . escapeshellarg($table) : ' --routines --triggers';
+        $command = sprintf(
+            '%s --user=%s --password=%s --host=%s --port=%d --default-character-set=utf8mb4 %s%s > %s',
+            $this->mysqldumpBinary(),
+            escapeshellarg(DB_USER),
+            escapeshellarg(DB_PASS),
+            escapeshellarg(DB_HOST),
+            $this->dbPort(),
+            escapeshellarg(DB_NAME),
+            $extra,
+            escapeshellarg($backupFile)
+        );
+
+        $output = [];
+        $returnCode = 0;
+        exec($command, $output, $returnCode);
+
+        return $returnCode === 0
+            && file_exists($backupFile)
+            && filesize($backupFile) > 0;
+    }
+
+    /** Pure-PHP dump fallback (portable on cPanel/shared hosting without mysqldump in PATH) */
+    private function phpDump(string $backupFile, ?string $table): bool
+    {
+        $tables = [];
+        if ($table !== null) {
+            $tables = [$table];
+        } else {
+            $res = $this->mysqli->query('SHOW TABLES');
+            if (!$res) {
+                return false;
+            }
+            while ($row = $res->fetch_row()) {
+                $tables[] = $row[0];
+            }
+            $res->free();
+        }
+
+        $fh = @fopen($backupFile, 'wb');
+        if ($fh === false) {
+            return false;
+        }
+
+        fwrite($fh, "-- CashLessUnionSoft PHP dump\n-- Date: " . date('Y-m-d H:i:s') . "\n-- Database: " . DB_NAME . "\n\n");
+        fwrite($fh, "SET FOREIGN_KEY_CHECKS=0;\n\n");
+
+        foreach ($tables as $t) {
+            if (!preg_match('/^[a-zA-Z0-9_]+$/', $t)) {
+                continue;
+            }
+            $create = $this->mysqli->query("SHOW CREATE TABLE `$t`");
+            if (!$create) {
+                continue;
+            }
+            $row = $create->fetch_assoc();
+            $create->free();
+            if (!$row || empty($row['Create Table'])) {
+                continue;
+            }
+            fwrite($fh, "DROP TABLE IF EXISTS `$t`;\n" . $row['Create Table'] . ";\n\n");
+
+            $offset = 0;
+            do {
+                $data = $this->mysqli->query("SELECT * FROM `$t` LIMIT 500 OFFSET {$offset}");
+                if (!$data) {
+                    break;
+                }
+                $count = 0;
+                while ($line = $data->fetch_assoc()) {
+                    $cols = array_map(fn($c) => "`$c`", array_keys($line));
+                    $vals = array_map(
+                        fn($v) => $v === null ? 'NULL' : "'" . $this->mysqli->real_escape_string((string)$v) . "'",
+                        $line
+                    );
+                    fwrite($fh, "INSERT INTO `$t` (" . implode(', ', $cols) . ") VALUES (" . implode(', ', $vals) . ");\n");
+                    $count++;
+                }
+                $data->free();
+                $offset += 500;
+            } while ($count === 500);
+
+            fwrite($fh, "\n");
+        }
+
+        fwrite($fh, "SET FOREIGN_KEY_CHECKS=1;\n");
+        fclose($fh);
+
+        return file_exists($backupFile) && filesize($backupFile) > 0;
+    }
+
+    /** Backup a table (mysqldump first, PHP dump fallback) */
     public function backupTable(string $table): ?string
     {
         try {
+            if (!preg_match('/^[a-zA-Z0-9_]+$/', $table)) {
+                return null;
+            }
             $timestamp = date('Ymd_His');
             $backupFile = $this->backupDir . $table . '_' . $timestamp . '.sql';
 
-            $host = DB_HOST;
-            $user = DB_USER;
-            $password = DB_PASS;
-            $dbName = DB_NAME;
-
-            $command = sprintf(
-                'mysqldump --user=%s --password=%s --host=%s --default-character-set=utf8mb4 %s %s > %s',
-                escapeshellarg($user),
-                escapeshellarg($password),
-                escapeshellarg($host),
-                escapeshellarg($dbName),
-                escapeshellarg($table),
-                escapeshellarg($backupFile)
-            );
-
-            $output = [];
-            $returnCode = 0;
-            exec($command, $output, $returnCode);
-
-            if ($returnCode !== 0) {
-                throw new Exception("Backup failed for table: {$table}\nOutput: " . implode("\n", $output));
+            if ($this->runMysqldump($backupFile, $table) || $this->phpDump($backupFile, $table)) {
+                $this->executionLog[] = "📦 Backup created: {$backupFile}";
+                return $backupFile;
             }
 
-            // Verify backup was created
-            if (!file_exists($backupFile)) {
-                throw new Exception("Backup file not created: {$backupFile}");
-            }
-
-            $this->executionLog[] = "📦 Backup created: {$backupFile}";
-            return $backupFile;
-        } catch (Exception $e) {
+            error_log("Backup error: mysqldump and PHP dump both failed for table: {$table}");
+            return null;
+        } catch (Throwable $e) {
             error_log("Backup error: " . $e->getMessage());
             return null;
         }
@@ -351,41 +440,38 @@ class SqlMigrationModel
         return round($bytes, 2) . ' ' . $units[$pow];
     }
 
-    /** Generate full database backup */
+    /** Generate full database backup (mysqldump first, PHP dump fallback) */
     public function backupDatabase(string $name = null): ?string
     {
-        $dbName = $name ?? DB_NAME;
         $timestamp = date('Ymd_His');
         $backupFile = $this->backupDir . "full_database_{$timestamp}.sql";
 
         try {
-            $command = sprintf(
-                'mysqldump --user=%s --password=%s --host=%s --default-character-set=utf8mb4 --skip-add-drop-table --routines --triggers %s %s > %s',
-                escapeshellarg(DB_USER),
-                escapeshellarg(DB_PASS),
-                escapeshellarg(DB_HOST),
-                escapeshellarg($dbName),
-                escapeshellarg($backupFile)
-            );
-
-            $output = [];
-            $returnCode = 0;
-            exec($command, $output, $returnCode);
-
-            if ($returnCode !== 0) {
-                throw new Exception("Database backup failed: " . implode("\n", $output));
+            // Note: $name kept for backward compatibility; dump uses configured DB_NAME.
+            if ($this->runMysqldump($backupFile, null) || $this->phpDump($backupFile, null)) {
+                $this->executionLog[] = "💾 Full database backup: {$backupFile}";
+                return $backupFile;
             }
 
-            if (!file_exists($backupFile)) {
-                throw new Exception("Database backup file not created");
-            }
-
-            $this->executionLog[] = "💾 Full database backup: {$backupFile}";
-            return $backupFile;
-        } catch (Exception $e) {
+            error_log('Full backup error: mysqldump and PHP dump both failed');
+            return null;
+        } catch (Throwable $e) {
             error_log("Full backup error: " . $e->getMessage());
             return null;
         }
+    }
+
+    /** Resolve a migration name (with or without .sql/.php) to an existing file */
+    public function resolveMigrationPath(string $migrationFile): ?string
+    {
+        $base = basename(preg_replace('/\.(sql|php)$/i', '', trim($migrationFile)));
+        foreach (['.sql', '.php'] as $ext) {
+            $candidate = $this->migrationDir . $base . $ext;
+            if (file_exists($candidate)) {
+                return $candidate;
+            }
+        }
+        return null;
     }
 
     /** Get database statistics */
@@ -442,14 +528,17 @@ class SqlMigrationModel
                     'message' => 'Full database backup created before migration'
                 ];
             } else {
-                $result['errors'][] = 'Could not create full database backup';
-                // Continue anyway - user opted out of backup safety
+                // Production safety: never migrate without a verified backup.
+                $result['errors'][] = 'Could not create full database backup - migration aborted';
+                $result['execution_log'] = $this->getExecutionLog();
+                return $result;
             }
 
-            // STEP 2: Read migration file
-            $fullPath = $this->migrationDir . $migrationFile . '.php';
-            if (!file_exists($fullPath)) {
-                $result['errors'][] = "Migration file not found: {$fullPath}";
+            // STEP 2: Read migration file (.sql preferred, .php supported)
+            $fullPath = $this->resolveMigrationPath($migrationFile);
+            if ($fullPath === null) {
+                $result['errors'][] = "Migration file not found: {$migrationFile} (.sql or .php in database/migrations/)";
+                $result['execution_log'] = $this->getExecutionLog();
                 return $result;
             }
 
@@ -491,7 +580,7 @@ class SqlMigrationModel
             $result['message'] = "Migration {$migrationFile} completed successfully";
             $result['execution_log'] = $this->getExecutionLog();
 
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             $result['errors'][] = $e->getMessage();
             $result['execution_log'] = $this->getExecutionLog();
         }
@@ -510,9 +599,9 @@ class SqlMigrationModel
         ];
 
         try {
-            $fullPath = $this->migrationDir . $migrationFile . '.php';
-            if (!file_exists($fullPath)) {
-                $result['errors'][] = "Migration file not found: {$fullPath}";
+            $fullPath = $this->resolveMigrationPath($migrationFile);
+            if ($fullPath === null) {
+                $result['errors'][] = "Migration file not found: {$migrationFile} (.sql or .php in database/migrations/)";
                 return $result;
             }
 
