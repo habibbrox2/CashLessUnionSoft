@@ -42,11 +42,26 @@ class SqlMigrationModel
     {
         // Use existing directories - create if needed
         if (!is_dir($this->backupDir)) {
-            mkdir($this->backupDir, 0755, true);
+            mkdir($this->backupDir, 0700, true);
         }
         if (!is_dir($this->migrationDir)) {
             mkdir($this->migrationDir, 0755, true);
         }
+
+        // Backups contain full DB dumps (password hashes, PII). If the
+        // shared-hosting docroot includes storage/, they must not be
+        // web-readable: drop a deny-all .htaccess (created here at runtime
+        // because FTP deploys exclude storage/db_backups/**), and tighten
+        // permissions best-effort (never fatal on shared hosting).
+        $denyFile = $this->backupDir . '.htaccess';
+        if (!file_exists($denyFile)) {
+            @file_put_contents(
+                $denyFile,
+                "Require all denied\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n"
+                . "<IfModule !mod_authz_core.c>\nOrder Allow,Deny\nDeny from all\n</IfModule>\n"
+            );
+        }
+        @chmod($this->backupDir, 0700);
     }
 
     /** Get mysqli instance */
@@ -55,10 +70,13 @@ class SqlMigrationModel
         return $this->mysqli;
     }
 
-    /** Check if query is dangerous */
+    /** Check if query is dangerous (destructive DDL/DML needing a backup) */
     public function isDangerousQuery(string $query): bool
     {
-        return preg_match('/\b(DROP\s+TABLE|TRUNCATE\s+TABLE|DELETE\s+FROM|DROP\s+DATABASE)\b/i', $query) === 1;
+        return preg_match(
+            '/\b(DROP\s+(TABLE|DATABASE)|TRUNCATE(\s+TABLE)?\s|DELETE\s+(FROM|`?[a-zA-Z0-9_]+`?\s+FROM)|ALTER\s+TABLE\b[^;]*\bDROP\b)/i',
+            $query
+        ) === 1;
     }
 
     /** Extract table name from SQL query */
@@ -158,27 +176,39 @@ class SqlMigrationModel
     /** Run mysqldump; returns true only when a non-empty file was produced */
     private function runMysqldump(string $backupFile, ?string $table): bool
     {
-        // mysqldump syntax: mysqldump [options] db_name [table ...]
-        $extra = $table !== null ? ' ' . escapeshellarg($table) : ' --routines --triggers';
-        $command = sprintf(
-            '%s --user=%s --password=%s --host=%s --port=%d --default-character-set=utf8mb4 %s%s > %s',
-            $this->mysqldumpBinary(),
-            escapeshellarg(DB_USER),
-            escapeshellarg(DB_PASS),
-            escapeshellarg(DB_HOST),
-            $this->dbPort(),
-            escapeshellarg(DB_NAME),
-            $extra,
-            escapeshellarg($backupFile)
-        );
+        try {
+            if (!function_exists('exec')) {
+                return false;
+            }
+            // mysqldump syntax: mysqldump [options] db_name [table ...]
+            // All options BEFORE db_name (routines/triggers/single-transaction
+            // are options, not table names).
+            $options = $table === null ? ' --routines --triggers --single-transaction' : ' --single-transaction';
+            $tables = $table !== null ? ' ' . escapeshellarg($table) : '';
+            $command = sprintf(
+                '%s --user=%s --password=%s --host=%s --port=%d --default-character-set=utf8mb4%s %s%s > %s',
+                $this->mysqldumpBinary(),
+                escapeshellarg(DB_USER),
+                escapeshellarg(DB_PASS),
+                escapeshellarg(DB_HOST),
+                $this->dbPort(),
+                $options,
+                escapeshellarg(DB_NAME),
+                $tables,
+                escapeshellarg($backupFile)
+            );
 
-        $output = [];
-        $returnCode = 0;
-        exec($command, $output, $returnCode);
+            $output = [];
+            $returnCode = 0;
+            exec($command, $output, $returnCode);
 
-        return $returnCode === 0
-            && file_exists($backupFile)
-            && filesize($backupFile) > 0;
+            return $returnCode === 0
+                && file_exists($backupFile)
+                && filesize($backupFile) > 0;
+        } catch (Throwable) {
+            // exec() disabled in php.ini etc. — caller falls back to phpDump.
+            return false;
+        }
     }
 
     /** Pure-PHP dump fallback (portable on cPanel/shared hosting without mysqldump in PATH) */
@@ -203,51 +233,86 @@ class SqlMigrationModel
             return false;
         }
 
-        fwrite($fh, "-- CashLessUnionSoft PHP dump\n-- Date: " . date('Y-m-d H:i:s') . "\n-- Database: " . DB_NAME . "\n\n");
-        fwrite($fh, "SET FOREIGN_KEY_CHECKS=0;\n\n");
+        // Strict dump: ANY failure (write, query, create) aborts and deletes
+        // the partial file. A truncated dump must never report success.
+        $ok = true;
+        $write = function (string $s) use ($fh, &$ok): void {
+            if (@fwrite($fh, $s) === false) {
+                $ok = false;
+            }
+        };
+
+        $write("-- CashLessUnionSoft PHP dump\n-- Date: " . date('Y-m-d H:i:s') . "\n-- Database: " . DB_NAME . "\n\n");
+        $write("SET FOREIGN_KEY_CHECKS=0;\n\n");
 
         foreach ($tables as $t) {
+            if (!$ok) {
+                break;
+            }
             if (!preg_match('/^[a-zA-Z0-9_]+$/', $t)) {
-                continue;
+                $ok = false;
+                break;
             }
             $create = $this->mysqli->query("SHOW CREATE TABLE `$t`");
             if (!$create) {
-                continue;
+                $ok = false;
+                break;
             }
             $row = $create->fetch_assoc();
             $create->free();
-            if (!$row || empty($row['Create Table'])) {
-                continue;
+            if (!$row) {
+                $ok = false;
+                break;
             }
-            fwrite($fh, "DROP TABLE IF EXISTS `$t`;\n" . $row['Create Table'] . ";\n\n");
+            if (!empty($row['Create Table'])) {
+                $write("DROP TABLE IF EXISTS `$t`;\n" . $row['Create Table'] . ";\n\n");
 
-            $offset = 0;
-            do {
-                $data = $this->mysqli->query("SELECT * FROM `$t` LIMIT 500 OFFSET {$offset}");
-                if (!$data) {
-                    break;
-                }
-                $count = 0;
-                while ($line = $data->fetch_assoc()) {
-                    $cols = array_map(fn($c) => "`$c`", array_keys($line));
-                    $vals = array_map(
-                        fn($v) => $v === null ? 'NULL' : "'" . $this->mysqli->real_escape_string((string)$v) . "'",
-                        $line
-                    );
-                    fwrite($fh, "INSERT INTO `$t` (" . implode(', ', $cols) . ") VALUES (" . implode(', ', $vals) . ");\n");
-                    $count++;
-                }
-                $data->free();
-                $offset += 500;
-            } while ($count === 500);
+                $offset = 0;
+                do {
+                    $data = $this->mysqli->query("SELECT * FROM `$t` LIMIT 500 OFFSET {$offset}");
+                    if (!$data) {
+                        $ok = false;
+                        break;
+                    }
+                    $count = 0;
+                    while ($line = $data->fetch_assoc()) {
+                        $cols = array_map(fn($c) => "`$c`", array_keys($line));
+                        $vals = array_map(
+                            fn($v) => $v === null ? 'NULL' : "'" . $this->mysqli->real_escape_string((string)$v) . "'",
+                            $line
+                        );
+                        $write("INSERT INTO `$t` (" . implode(', ', $cols) . ") VALUES (" . implode(', ', $vals) . ");\n");
+                        $count++;
+                        if (!$ok) {
+                            break;
+                        }
+                    }
+                    $data->free();
+                    $offset += 500;
+                } while ($ok && $count === 500);
 
-            fwrite($fh, "\n");
+                $write("\n");
+            } elseif (!empty($row['Create View'])) {
+                // View: dump definition only (data comes from base tables).
+                $write("DROP VIEW IF EXISTS `$t`;\n" . $row['Create View'] . ";\n\n");
+            } else {
+                $ok = false;
+                break;
+            }
         }
 
-        fwrite($fh, "SET FOREIGN_KEY_CHECKS=1;\n");
-        fclose($fh);
+        if ($ok) {
+            $write("SET FOREIGN_KEY_CHECKS=1;\n");
+            $write("-- END OF DUMP (CashLessUnionSoft)\n");
+        }
 
-        return file_exists($backupFile) && filesize($backupFile) > 0;
+        $closed = @fclose($fh);
+        if (!$ok || $closed === false || !file_exists($backupFile) || filesize($backupFile) === 0) {
+            @unlink($backupFile);
+            return false;
+        }
+
+        return true;
     }
 
     /** Backup a table (mysqldump first, PHP dump fallback) */
@@ -261,6 +326,7 @@ class SqlMigrationModel
             $backupFile = $this->backupDir . $table . '_' . $timestamp . '.sql';
 
             if ($this->runMysqldump($backupFile, $table) || $this->phpDump($backupFile, $table)) {
+                @chmod($backupFile, 0600);
                 $this->executionLog[] = "📦 Backup created: {$backupFile}";
                 return $backupFile;
             }
@@ -310,13 +376,25 @@ class SqlMigrationModel
             $table = $item['table'];
 
             try {
-                // STEP 1: Create backup BEFORE executing (production safety)
+                // STEP 1: Create backup BEFORE executing (production safety).
+                // A dangerous query NEVER runs without a verified backup.
                 $backupFile = null;
                 if ($table) {
                     $backupFile = $this->backupTable($table);
                     if ($backupFile) {
                         $this->executionLog[] = "📦 Pre-migration backup: {$backupFile}";
                     }
+                }
+                if (!$backupFile) {
+                    $results[] = [
+                        'query' => $query,
+                        'table' => $table,
+                        'backup' => null,
+                        'status' => 'skipped_no_backup',
+                        'message' => 'Dangerous query NOT executed: no verified backup (table: ' . ($table ?? 'unknown') . ')'
+                    ];
+                    $this->executionLog[] = "⛔ Skipped dangerous query (no backup): " . substr($query, 0, 50) . "...";
+                    continue;
                 }
 
                 // STEP 2: Execute the query
@@ -331,7 +409,7 @@ class SqlMigrationModel
                 ];
                 $this->executionLog[] = "⚠️ Dangerous query executed with backup: " . substr($query, 0, 50) . "...";
                 
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                 // STEP 3: If execution fails, attempt rollback from backup
                 $this->executionLog[] = "✗ Error in Dangerous Query: " . $this->mysqli->error;
                 
@@ -359,38 +437,93 @@ class SqlMigrationModel
         return $results;
     }
 
-    /** Attempt rollback from backup */
+    /** Attempt rollback from backup.
+     *  Restores by dropping the (possibly damaged) table and replaying the
+     *  dump. NEVER drops unless the dump payload was first verified to
+     *  contain a CREATE TABLE for this table; FK checks are always restored. */
     private function tryRollbackFromBackup(string $backupFile, ?string $table): void
     {
-        try {
-            $this->executionLog[] = "🔄 Attempting rollback from: {$backupFile}";
-            
-            if ($table) {
-                // Read backup file and execute DROP + backup + CREATE
-                $backupContent = file_get_contents($backupFile);
-                
-                // Execute with FOREIGN_KEY_CHECKS=0 for safety
-                $this->mysqli->query("SET FOREIGN_KEY_CHECKS=0");
-                
-                // Drop current table
-                $this->mysqli->query("DROP TABLE IF EXISTS `$table`");
-                
-                // Execute backup (restore from backup)
-                if (is_resource($this->mysqli)) {
-                    // Multi-query to restore
-                    if ($this->mysqli->multi_query($backupContent)) {
-                        do {
-                            // Store results
-                        } while ($this->mysqli->next_result());
-                    }
-                }
-                
-                $this->mysqli->query("SET FOREIGN_KEY_CHECKS=1");
-                $this->executionLog[] = "✓ Rollback completed from backup";
-            }
-        } catch (Exception $e) {
-            error_log("Rollback error: " . $e->getMessage());
+        if (!$table || !preg_match('/^[a-zA-Z0-9_]+$/', $table)) {
+            return;
         }
+        $this->executionLog[] = "🔄 Attempting rollback from: {$backupFile}";
+
+        $backupContent = @file_get_contents($backupFile);
+        if ($backupContent === false || $backupContent === ''
+            || !preg_match('/CREATE TABLE[^;]*`' . preg_quote($table, '/') . '`/i', $backupContent)) {
+            $this->executionLog[] = "⛔ Rollback aborted: backup payload missing/unusable for {$table} (manual restore required)";
+            error_log("Rollback aborted: cannot verify dump payload for {$table}");
+            return;
+        }
+
+        try {
+            $this->mysqli->query("SET FOREIGN_KEY_CHECKS=0");
+            $this->mysqli->query("DROP TABLE IF EXISTS `$table`");
+
+            if (!$this->mysqli->multi_query($backupContent)) {
+                throw new Exception('Restore multi_query failed: ' . $this->mysqli->error);
+            }
+            do {
+                if ($res = $this->mysqli->store_result()) {
+                    $res->free();
+                }
+            } while ($this->mysqli->more_results() && $this->mysqli->next_result());
+
+            if ($this->mysqli->error) {
+                throw new Exception('Restore error: ' . $this->mysqli->error);
+            }
+
+            $this->executionLog[] = "✓ Rollback completed from backup for {$table}";
+        } catch (Throwable $e) {
+            $this->executionLog[] = "⛔ Rollback FAILED for {$table}: {$e->getMessage()} (manual restore required from {$backupFile})";
+            error_log("Rollback error: " . $e->getMessage());
+        } finally {
+            try {
+                $this->mysqli->query("SET FOREIGN_KEY_CHECKS=1");
+            } catch (Throwable) {
+                // Connection may be broken; nothing more can be done here.
+            }
+        }
+    }
+
+    /** Execute queries in FILE ORDER (never reorder safe before dangerous —
+     *  e.g. `DELETE ...; INSERT ...` must stay in that sequence).
+     *  Dangerous statements get a per-table backup first and are skipped
+     *  entirely when no verified backup could be taken. */
+    public function executeQueriesInOrder(array $queries): array
+    {
+        $results = [];
+        foreach ($queries as $query) {
+            if (!is_string($query) || trim($query) === '') {
+                continue;
+            }
+            if ($this->isDangerousQuery($query)) {
+                $one = $this->executeDangerousQueries([[
+                    'query' => $query,
+                    'table' => $this->extractTableName($query),
+                ]]);
+                foreach ($one as $r) {
+                    $results[] = [
+                        'query' => $r['query'],
+                        'table' => $r['table'] ?? null,
+                        'backup' => $r['backup'] ?? null,
+                        'status' => $r['status'],
+                        'message' => $r['message'] ?? '',
+                    ];
+                }
+            } else {
+                foreach ($this->executeSafeQueries([$query]) as $r) {
+                    $results[] = [
+                        'query' => $r['query'],
+                        'table' => $this->extractTableName($query),
+                        'backup' => null,
+                        'status' => $r['status'],
+                        'message' => $r['message'] ?? '',
+                    ];
+                }
+            }
+        }
+        return $results;
     }
 
     /** Get execution log */
@@ -449,6 +582,7 @@ class SqlMigrationModel
         try {
             // Note: $name kept for backward compatibility; dump uses configured DB_NAME.
             if ($this->runMysqldump($backupFile, null) || $this->phpDump($backupFile, null)) {
+                @chmod($backupFile, 0600);
                 $this->executionLog[] = "💾 Full database backup: {$backupFile}";
                 return $backupFile;
             }
@@ -543,29 +677,28 @@ class SqlMigrationModel
             }
 
             $queries = $this->readSqlFile($fullPath);
-            
-            // STEP 3: Categorize queries
-            $categorized = $this->categorizeQueries($queries);
-            
-            // STEP 4: Execute safe queries first
-            if (!empty($categorized['safe'])) {
-                $safeResults = $this->executeSafeQueries($categorized['safe']);
-                $result['safe_queries_executed'] = count($safeResults);
-            }
-            
-            // STEP 5: Execute dangerous queries with backup
-            if (!empty($categorized['dangerous'])) {
-                $dangerousResults = $this->executeDangerousQueries($categorized['dangerous']);
-                $result['dangerous_queries'] = [];
-                
-                foreach ($dangerousResults as $dr) {
-                    $result['dangerous_queries'][] = [
-                        'query' => $dr['query'],
-                        'table' => $dr['table'],
-                        'status' => $dr['status'],
-                        'backup' => $dr['backup']
-                    ];
+
+            // STEP 3: Execute in file order (dangerous statements are
+            // backed up per-table inside executeQueriesInOrder).
+            $queryResults = $this->executeQueriesInOrder($queries);
+            $result['query_results'] = $queryResults;
+            $result['safe_queries_executed'] = count($queryResults);
+
+            $failedCount = 0;
+            foreach ($queryResults as $qr) {
+                if (($qr['status'] ?? '') !== 'success') {
+                    $failedCount++;
+                    $result['errors'][] = "[{$qr['status']}] {$qr['message']}";
                 }
+            }
+            if ($failedCount > 0) {
+                // Partial failure must NOT report success (MySQL DDL
+                // auto-commits; already-executed statements stay applied,
+                // the pre-migration full backup is the recovery path).
+                $result['failed_queries'] = $failedCount;
+                $result['message'] = "Migration {$migrationFile} FAILED ({$failedCount} querie(s) did not succeed) - see errors; restore from pre-migration backup if needed";
+                $result['execution_log'] = $this->getExecutionLog();
+                return $result;
             }
 
             // STEP 6: Post-migration verification
@@ -608,8 +741,10 @@ class SqlMigrationModel
             $queries = $this->readSqlFile($fullPath);
             $categorized = $this->categorizeQueries($queries);
 
-            // Execute in reverse order with backup protection
-            foreach ($categorized['dangerous'] as $item) {
+            // Execute in reverse order with backup protection; a dangerous
+            // statement NEVER runs without a verified per-table backup.
+            $allOk = true;
+            foreach (array_reverse($categorized['dangerous']) as $item) {
                 $backupFile = null;
                 if ($item['table']) {
                     $backupFile = $this->backupTable($item['table']);
@@ -618,18 +753,28 @@ class SqlMigrationModel
                         'backup' => $backupFile
                     ];
                 }
-                
+                if (!$backupFile) {
+                    $allOk = false;
+                    $result['errors'][] = "Skipped (no backup): " . substr($item['query'], 0, 60);
+                    continue;
+                }
+
                 $resultExec = $this->mysqli->query($item['query']);
-                
+
                 if ($resultExec) {
                     $result['execution_log'][] = "↩️ Rolled back: " . substr($item['query'], 0, 50) . "...";
+                } else {
+                    $allOk = false;
+                    $result['errors'][] = "Rollback query failed: " . $this->mysqli->error;
                 }
             }
 
-            $result['success'] = true;
-            $result['message'] = "Rollback {$migrationFile} completed";
+            $result['success'] = $allOk;
+            $result['message'] = $allOk
+                ? "Rollback {$migrationFile} completed"
+                : "Rollback {$migrationFile} INCOMPLETE - see errors";
 
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             $result['errors'][] = $e->getMessage();
         }
 
