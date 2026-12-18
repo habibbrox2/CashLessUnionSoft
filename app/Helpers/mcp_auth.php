@@ -190,13 +190,14 @@ if (!function_exists('verifyMcpToken')) {
 
 if (!function_exists('isMcpSessionSuperadmin')) {
     /**
-     * Whether the current PHP session belongs to a logged-in superadmin (role_id <= 1).
+     * Whether the current PHP session belongs to a logged-in superadmin/admin.
+     * Allows Superadmin (role_id 1) and Administrator (role_id 2) for MCP OAuth/session access.
      */
     function isMcpSessionSuperadmin(): bool
     {
         return !empty($_SESSION['logged_in'])
             && isset($_SESSION['role_id'])
-            && (int)$_SESSION['role_id'] <= 1;
+            && (int)$_SESSION['role_id'] <= 2;
     }
 }
 
@@ -262,10 +263,11 @@ if (!function_exists('requireMcpAuth')) {
     /**
      * Enforce Bearer token authentication for /mcp and /api/mcp/* routes.
      *
-     * MCP access is superadmin-only. MCP_API_TOKEN is a deployment-level shared
-     * secret provisioned by operators and is treated as a superadmin-equivalent
-     * credential (including OAuth access tokens minted through that consent flow).
-     * Session-based MCP tokens are only accepted for logged-in superadmin sessions.
+     * MCP access is restricted to Superadmin/Administrator sessions.
+     * MCP_API_TOKEN is a deployment-level shared secret provisioned by operators
+     * and is treated as a privileged credential (including OAuth access tokens
+     * minted through that consent flow). Session-based MCP tokens are accepted
+     * for logged-in Superadmin (role_id 1) or Administrator (role_id 2) sessions.
      */
     function requireMcpAuth(?string $resourceMetadataUrl = null, bool $requireSuperadmin = false): void
     {
@@ -294,7 +296,7 @@ if (!function_exists('requireMcpAuth')) {
         $sessionToken = $_SESSION['mcp_access_token'] ?? '';
         if ($sessionToken !== '' && verifyMcpToken($sessionToken, null, getMcpSigningSecret())) {
             if ($requireSuperadmin && !isMcpSessionSuperadmin()) {
-                respondError('Superadmin privilege required.', 403);
+                respondError('Administrator or Superadmin privilege required.', 403);
                 exit;
             }
             return;
