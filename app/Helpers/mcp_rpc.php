@@ -436,11 +436,11 @@ if (!function_exists('handleMcpJsonRpcRequest')) {
                             'content' => [
                                 [
                                     'type' => 'text',
-                                    'text' => $e->getMessage(),
+                                    'text' => 'Tool execution failed: ' . $e->getMessage(),
                                 ],
                             ],
                             'isError' => true,
-                            'error' => ['code' => 'tool_runtime_error', 'retryable' => false],
+                            'error' => ['code' => 'tool_execution_failed', 'retryable' => false],
                         ]),
                     ];
                 } catch (\Throwable $e) {
