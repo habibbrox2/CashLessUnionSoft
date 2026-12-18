@@ -1141,7 +1141,7 @@ $router->post('/mcp/token', function () use ($resolveMcpBaseUrl) {
     }
     if (!isMcpSessionSuperadmin()) {
         http_response_code(403);
-        echo json_encode(['error' => 'Superadmin privilege required.'], JSON_UNESCAPED_UNICODE);
+        echo json_encode(['error' => 'Administrator or Superadmin privilege required.'], JSON_UNESCAPED_UNICODE);
         return;
     }
     if (isset($_SESSION['mcp_access_token'])) {
@@ -1287,8 +1287,8 @@ $renderOauthAuthorizePage = function (array $params, string $errorMsg = '') {
       <input type='hidden' name='code_challenge' value='" . $e((string)($params['code_challenge'] ?? '')) . "'>
       <input type='hidden' name='code_challenge_method' value='" . $e((string)($params['code_challenge_method'] ?? 'S256')) . "'>
       <input type='hidden' name='scope' value='" . $e((string)($params['scope'] ?? 'mcp:tools')) . "'>
-      <label for='access_key'>MCP API Token</label>
-      <input id='access_key' name='access_key' type='password' required autocomplete='off' placeholder='আপনার MCP_API_TOKEN লিখুন'>
+      <label for='access_key'>MCP API Token <small style='color:#666;font-weight:normal'>(Administrator/Superadmin লগইন থাকলে ঐচ্ছিক)</small></label>
+      <input id='access_key' name='access_key' type='password' autocomplete='off' placeholder='আপনার MCP_API_TOKEN লিখুন (লগইন থাকলে ফাঁকা রাখা যাবে)'>
       <button type='submit'>অনুমোদন দিন (Authorize)</button>
     </form>
   </div>
@@ -1334,9 +1334,12 @@ $router->post('/oauth/authorize', function () use ($renderOauthAuthorizePage, $m
     $method = trim((string)($_POST['code_challenge_method'] ?? ''));
     $scope = trim((string)($_POST['scope'] ?? 'mcp:tools'));
 
-    if ($expected === '' || $providedKey === '' || !hash_equals($expected, $providedKey)) {
+    $isAuthorizedSession = isMcpSessionSuperadmin();
+    $isValidApiToken = ($expected !== '' && $providedKey !== '' && hash_equals($expected, $providedKey));
+
+    if (!$isAuthorizedSession && !$isValidApiToken) {
         http_response_code(401);
-        $renderOauthAuthorizePage($_POST, 'ভুল MCP API Token! অনুগ্রহ করে সঠিক টোকেন দিন।');
+        $renderOauthAuthorizePage($_POST, 'Administrator/Superadmin হিসেবে লগইন করুন, অথবা সঠিক MCP API Token দিন।');
         return;
     }
     try {
