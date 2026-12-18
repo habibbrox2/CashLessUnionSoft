@@ -238,6 +238,13 @@ function cmdMigrate(SqlMigrationModel $model, mysqli $db, bool $dryRun): int
     // ONE verified full backup before ANY schema change.
     doBackup($model);
     ensureTrackingTable($db);
+    if (trackingNameColumn($db) === null) {
+        // A pre-existing schema_migrations with an unrecognized shape must
+        // never silently re-run everything: abort before executing.
+        throw new RuntimeException(
+            'schema_migrations exists but has no recognized name column (migration/migration_name) - aborting. Inspect SHOW CREATE TABLE schema_migrations.'
+        );
+    }
 
     $migrationDir = __DIR__ . '/../database/migrations/';
     foreach ($pending as $f) {
@@ -260,18 +267,15 @@ function cmdMigrate(SqlMigrationModel $model, mysqli $db, bool $dryRun): int
         }
 
         $queries = $model->readSqlFile($path);
-        $categorized = $model->categorizeQueries($queries);
 
+        // FILE ORDER execution (never safe-before-dangerous reordering).
+        // Note: MySQL DDL auto-commits, so a mid-file failure leaves earlier
+        // statements applied but the file unrecorded; migration files must
+        // therefore be written idempotently (IF NOT EXISTS, INSERT IGNORE...).
         $failed = false;
-        foreach ($model->executeSafeQueries($categorized['safe']) as $r) {
+        foreach ($model->executeQueriesInOrder($queries) as $r) {
             if ($r['status'] !== 'success') {
-                fwrite(STDERR, "  ERROR (safe): {$r['message']}\n");
-                $failed = true;
-            }
-        }
-        foreach ($model->executeDangerousQueries($categorized['dangerous']) as $r) {
-            if ($r['status'] !== 'success') {
-                fwrite(STDERR, "  ERROR (dangerous, status={$r['status']}): {$r['message']}\n");
+                fwrite(STDERR, "  ERROR ({$r['status']}): {$r['message']}\n");
                 $failed = true;
             }
         }
@@ -299,6 +303,11 @@ function cmdBaseline(SqlMigrationModel $model, mysqli $db): int
     }
     doBackup($model);
     ensureTrackingTable($db);
+    if (trackingNameColumn($db) === null) {
+        throw new RuntimeException(
+            'schema_migrations exists but has no recognized name column (migration/migration_name) - aborting baseline.'
+        );
+    }
     foreach ($files as $f) {
         recordMigration($db, $f);
         echo "Recorded (already applied manually): {$f}\n";
@@ -307,7 +316,7 @@ function cmdBaseline(SqlMigrationModel $model, mysqli $db): int
     return 0;
 }
 
-function cmdSeed(array $tables): int
+function cmdSeed(array $tables, SqlMigrationModel $model): int
 {
     $dirs = [__DIR__ . '/../storage/seeders/', __DIR__ . '/../database/seeders/'];
     $files = [];
@@ -336,9 +345,23 @@ function cmdSeed(array $tables): int
         return 0;
     }
 
+    // Seeders write data: take a verified full backup first.
+    doBackup($model);
+
     foreach ($targets as $name => $file) {
         echo "Seeding {$name} ({$file}) ...\n";
-        require $file;
+        // Subprocess isolation: a seeder calling exit() cannot kill the
+        // remaining seeders or this runner.
+        $out = [];
+        $code = 0;
+        exec('php ' . escapeshellarg($file) . ' 2>&1', $out, $code);
+        foreach ($out as $line) {
+            echo "  {$line}\n";
+        }
+        if ($code !== 0) {
+            fwrite(STDERR, "Seeder failed (exit {$code}): {$name}\n");
+            return 1;
+        }
     }
     echo "Seeders done.\n";
     return 0;
@@ -396,7 +419,10 @@ try {
             exit($code);
         case 'seed':
             $tables = array_values(array_filter($args, fn($a) => !str_starts_with($a, '--')));
-            exit(cmdSeed($tables));
+            $db = cliMysqli();
+            $code = cmdSeed($tables, new SqlMigrationModel($db));
+            $db->close();
+            exit($code);
         default:
             fwrite(STDERR, "Unknown command: {$cmd}\n");
             exit(usage() ? 2 : 2);

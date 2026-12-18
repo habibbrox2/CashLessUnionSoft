@@ -178,10 +178,10 @@ if (isset(\$argv[1]) && \$argv[1] === 'down') {
 
 ```bash
 # Apply migration (with automatic backup)
-php scripts/migrate.php up 20261218_H-i-s_create_users_table
+php scripts/run_migrations.php migrate   # applies pending files in database/migrations/*.sql (backup first)
 
 # Rollback migration
-php scripts/migrate.php down 20261218_H-i-s_create_users_table
+# rollback is manual: restore the pre-migration backup (see Rollback section)
 ```
 
 ---
@@ -213,7 +213,7 @@ Create `storage/seeders/users_seeder.php`:
 ```php
 <?php
 // Seeder for users table
-// Run: php scripts/run_seeder.php users
+// Run: php scripts/run_migrations.php seed users
 
 require_once __DIR__ . '/../../config/config.php';
 
@@ -254,7 +254,7 @@ echo '✅ Default data seeded into users table' . \"\\n\";
 
 ```bash
 # Seed default data
-php scripts/run_seeder.php users
+php scripts/run_migrations.php seed users
 
 # Or using the safe wrapper
 php -r "
@@ -318,10 +318,15 @@ Or override in code:
 ### Automatic Rollback (on migration failure)
 
 If a migration fails:
-1. Automatic backup was created before execution
-2. System attempts rollback from backup
-3. Execution log records the attempt
-4. Previous state is preserved
+1. A verified full backup was created before execution (and a per-table
+   backup before each dangerous statement)
+2. For a failed **dangerous** statement, the model attempts to restore
+   that table from its per-table backup and logs the outcome
+3. The CLI stops, does NOT record the file as applied, and exits non-zero
+4. MySQL DDL auto-commits: statements that already succeeded stay applied.
+   Full recovery = manual restore from the pre-migration backup below.
+   Migration files must therefore be idempotent/additive (see workflow
+   `run_migrations` input note).
 
 ### Manual Rollback
 
@@ -502,7 +507,7 @@ foreach (\$results as \$result) {
 
 ```bash
 # Quick rollback from backup
-php scripts/rollback.php latest
+php scripts/run_migrations.php backup   # takes a fresh backup; restore manually with mysql < storage/db_backups/full_database_*.sql
 
 # Or using the model
 php -r "
