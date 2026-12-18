@@ -1,4 +1,4 @@
-﻿---
+---
 name: CashLessUnionSoft MCP Tool Calling
 description: Call CashLessUnionSoft MCP tools safely for union/certificate lookup, application submission, status checks, and admin review workflows.
 ---

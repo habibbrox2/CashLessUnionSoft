@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * MCP Admin Controller - MCP connector clients + audit/activity logs (Superadmin/Administrator).
  */
