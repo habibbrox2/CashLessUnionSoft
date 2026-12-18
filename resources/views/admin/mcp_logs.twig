@@ -1,0 +1,73 @@
+﻿{% extends "layout.twig" %}
+{% block title %}MCP Activity Logs{% endblock %}
+{% block header_title %}MCP Activity Logs{% endblock %}
+{% block content %}
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+      <h4 class="mb-1">MCP Activity Logs</h4>
+      <div class="text-muted small">Sanitized MCP/OAuth/tool activity (no secrets stored)</div>
+    </div>
+    <a class="btn btn-outline-primary btn-sm" href="/admin/mcp/clients">View MCP Clients</a>
+  </div>
+
+  <div class="row g-2 mb-3">
+    <div class="col-md-3"><div class="card shadow-sm"><div class="card-body py-2"><div class="small text-muted">Total</div><div class="h5 mb-0">{{ stats.total }}</div></div></div></div>
+    <div class="col-md-3"><div class="card shadow-sm"><div class="card-body py-2"><div class="small text-muted">OK</div><div class="h5 mb-0 text-success">{{ stats.ok }}</div></div></div></div>
+    <div class="col-md-3"><div class="card shadow-sm"><div class="card-body py-2"><div class="small text-muted">Failed</div><div class="h5 mb-0 text-danger">{{ stats.failed }}</div></div></div></div>
+  </div>
+
+  <div class="card shadow-sm mb-3">
+    <div class="card-body">
+      <form method="get" class="row g-2">
+        <div class="col-md-2"><input class="form-control form-control-sm" name="event_type" placeholder="event_type" value="{{ filters.event_type }}"></div>
+        <div class="col-md-2"><input class="form-control form-control-sm" name="tool_name" placeholder="tool_name" value="{{ filters.tool_name }}"></div>
+        <div class="col-md-2"><input class="form-control form-control-sm" name="actor_type" placeholder="actor_type" value="{{ filters.actor_type }}"></div>
+        <div class="col-md-1">
+          <select class="form-select form-select-sm" name="ok">
+            <option value="">ok/all</option>
+            <option value="1" {% if filters.ok == '1' %}selected{% endif %}>ok=1</option>
+            <option value="0" {% if filters.ok == '0' %}selected{% endif %}>ok=0</option>
+          </select>
+        </div>
+        <div class="col-md-3"><input class="form-control form-control-sm" name="q" placeholder="search (client/actor/method/error)" value="{{ filters.q }}"></div>
+        <div class="col-md-2 d-flex gap-2"><button class="btn btn-primary btn-sm">Filter</button><a class="btn btn-outline-secondary btn-sm" href="/admin/mcp/logs">Reset</a></div>
+      </form>
+    </div>
+  </div>
+
+  <div class="card shadow-sm">
+    <div class="card-body p-0">
+      <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0 align-middle">
+          <thead class="table-light">
+            <tr>
+              <th>ID</th><th>Time</th><th>Event</th><th>Method</th><th>Tool</th><th>Actor</th><th>Client</th><th>OK</th><th>HTTP</th><th>ms</th><th>Error</th><th>IP</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for l in logs %}
+            <tr>
+              <td>{{ l.id }}</td>
+              <td class="small">{{ l.created_at }}</td>
+              <td><span class="badge text-bg-light">{{ l.event_type }}</span></td>
+              <td class="small">{{ l.method_name }}</td>
+              <td class="small"><code>{{ l.tool_name }}</code></td>
+              <td class="small">{{ l.actor_type }}{% if l.actor_id %}:{{ l.actor_id }}{% endif %}</td>
+              <td class="small"><code>{{ l.client_id }}</code></td>
+              <td>{% if l.ok %}<span class="badge text-bg-success">ok</span>{% else %}<span class="badge text-bg-danger">fail</span>{% endif %}</td>
+              <td class="small">{{ l.http_status }}</td>
+              <td class="small">{{ l.duration_ms }}</td>
+              <td class="small text-danger">{{ l.error_code }} {{ l.error_class }}</td>
+              <td class="small">{{ l.ip_address }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="12" class="text-center text-muted py-4">No MCP logs found.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

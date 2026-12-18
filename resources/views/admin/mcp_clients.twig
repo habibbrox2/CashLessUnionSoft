@@ -1,0 +1,42 @@
+﻿{% extends "layout.twig" %}
+{% block title %}MCP Connector Clients{% endblock %}
+{% block header_title %}MCP Connector Clients{% endblock %}
+{% block content %}
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+      <h4 class="mb-1">MCP Connector Clients</h4>
+      <div class="text-muted small">OAuth connector clients (Superadmin/Administrator view)</div>
+    </div>
+    <a class="btn btn-outline-primary btn-sm" href="/admin/mcp/logs">View MCP Activity Logs</a>
+  </div>
+  <div class="card shadow-sm">
+    <div class="card-body p-0">
+      <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0 align-middle">
+          <thead class="table-light">
+            <tr>
+              <th>Client Name</th>
+              <th>Client ID</th>
+              <th>Redirect URIs</th>
+              <th>Created At</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in clients %}
+            <tr>
+              <td>{{ c.client_name }}</td>
+              <td><code>{{ c.client_id }}</code></td>
+              <td><pre class="mb-0 small" style="white-space:pre-wrap">{{ c.redirect_uris }}</pre></td>
+              <td>{{ c.created_at }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-center text-muted py-4">No MCP clients found.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
