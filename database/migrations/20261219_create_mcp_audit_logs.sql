@@ -1,14 +1,10 @@
--- MCP audit/activity log table.
--- Stores sanitized MCP tool/OAuth activity for admin visibility.
--- Apply before enabling DB-backed MCP log UI.
-
 CREATE TABLE IF NOT EXISTS mcp_audit_logs (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    event_type VARCHAR(50) NOT NULL, -- tool_call, oauth_authorize, oauth_token, oauth_register, rpc_error
+    event_type VARCHAR(50) NOT NULL,
     method_name VARCHAR(100) DEFAULT NULL,
     tool_name VARCHAR(100) DEFAULT NULL,
-    actor_type VARCHAR(30) DEFAULT NULL, -- session_admin, bearer_token, oauth_client, anonymous
+    actor_type VARCHAR(30) DEFAULT NULL,
     actor_id VARCHAR(100) DEFAULT NULL,
     client_id VARCHAR(64) DEFAULT NULL,
     ip_address VARCHAR(45) DEFAULT NULL,
