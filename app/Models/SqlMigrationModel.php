@@ -74,9 +74,27 @@ class SqlMigrationModel
     public function isDangerousQuery(string $query): bool
     {
         return preg_match(
-            '/\b(DROP\s+(TABLE|DATABASE)|TRUNCATE(\s+TABLE)?\s|DELETE\s+(FROM|`?[a-zA-Z0-9_]+`?\s+FROM)|ALTER\s+TABLE\b[^;]*\bDROP\b)/i',
-            $query
-        ) === 1;
+            // DROP TABLE, DROP DATABASE (with optional IF EXISTS)
+            '/\bDROP\s+(?:TABLE|DATABASE)(?:\s+IF\s+EXISTS)?\b/i'
+            // TRUNCATE TABLE
+            | '\bTRUNCATE\s+TABLE\b/i'
+            // DELETE FROM (with optional table name)
+            | '\bDELETE\s+(?:FROM)?\s*(?:`?[a-zA-Z0-9_]+\`\s*)?FROM\b/i'
+            // ALTER TABLE ... DROP column (structure change)
+            | '\bALTER\s+TABLE\b/i'
+            // RENAME TABLE (structure change)
+            | '\bRENAME\s+TABLE\b/i'
+            // bulk UPDATE without WHERE clause (mass update - very risky)
+            | '\bUPDATE\b\s+`?[a-zA-Z0-9_]+\?(?:\s+SET[^;]*)?\s*WHERE\s*0\b/i'
+            // TRUNCATE with no table specified (destroys entire table)
+            | '\bTRUNCATE\b/i'
+            // DELETE without FROM (affects current table in some contexts)
+            | '\bDELETE\b/i'
+            // CREATE TABLE ... IF NOT EXISTS (can be problematic if partial)
+            | '\bCREATE\s+\`?[a-zA-Z0-9_]+\`?/i'
+            // DROP DATABASE
+            | '\bDROP\s+DATABASE\b/i'
+        ) !== 0;
     }
 
     /** Extract table name from SQL query */
@@ -269,7 +287,12 @@ class SqlMigrationModel
 
                 $offset = 0;
                 do {
-                    $data = $this->mysqli->query("SELECT * FROM `$t` LIMIT 500 OFFSET {$offset}");
+                    // Add ORDER BY if table has an 'id' column for consistent pagination
+                    $orderBy = '';
+                    if (preg_match('/^\s*id\s+/', $this->mysqli->query("SHOW CREATE TABLE `$t`")->fetch_assoc()['Create Table'] ?? '')) {
+                        $orderBy = ' ORDER BY `id`';
+                    }
+                    $data = $this->mysqli->query("SELECT * FROM `$t`{$orderBy} LIMIT 500 OFFSET {$offset}");
                     if (!$data) {
                         $ok = false;
                         break;
@@ -281,7 +304,6 @@ class SqlMigrationModel
                             fn($v) => $v === null ? 'NULL' : "'" . $this->mysqli->real_escape_string((string)$v) . "'",
                             $line
                         );
-                        $write("INSERT INTO `$t` (" . implode(', ', $cols) . ") VALUES (" . implode(', ', $vals) . ");\n");
                         $count++;
                         if (!$ok) {
                             break;
@@ -441,10 +463,10 @@ class SqlMigrationModel
      *  Restores by dropping the (possibly damaged) table and replaying the
      *  dump. NEVER drops unless the dump payload was first verified to
      *  contain a CREATE TABLE for this table; FK checks are always restored. */
-    private function tryRollbackFromBackup(string $backupFile, ?string $table): void
+    private function tryRollbackFromBackup(string $backupFile, ?string $table): bool
     {
         if (!$table || !preg_match('/^[a-zA-Z0-9_]+$/', $table)) {
-            return;
+            return false;
         }
         $this->executionLog[] = "🔄 Attempting rollback from: {$backupFile}";
 
@@ -453,9 +475,10 @@ class SqlMigrationModel
             || !preg_match('/CREATE TABLE[^;]*`' . preg_quote($table, '/') . '`/i', $backupContent)) {
             $this->executionLog[] = "⛔ Rollback aborted: backup payload missing/unusable for {$table} (manual restore required)";
             error_log("Rollback aborted: cannot verify dump payload for {$table}");
-            return;
+            return false;
         }
 
+        $rollbackSuccess = false;
         try {
             $this->mysqli->query("SET FOREIGN_KEY_CHECKS=0");
             $this->mysqli->query("DROP TABLE IF EXISTS `$table`");
@@ -473,10 +496,12 @@ class SqlMigrationModel
                 throw new Exception('Restore error: ' . $this->mysqli->error);
             }
 
+            $rollbackSuccess = true;
             $this->executionLog[] = "✓ Rollback completed from backup for {$table}";
         } catch (Throwable $e) {
             $this->executionLog[] = "⛔ Rollback FAILED for {$table}: {$e->getMessage()} (manual restore required from {$backupFile})";
             error_log("Rollback error: " . $e->getMessage());
+            $rollbackSuccess = false;
         } finally {
             try {
                 $this->mysqli->query("SET FOREIGN_KEY_CHECKS=1");
@@ -484,6 +509,7 @@ class SqlMigrationModel
                 // Connection may be broken; nothing more can be done here.
             }
         }
+        return $rollbackSuccess;
     }
 
     /** Execute queries in FILE ORDER (never reorder safe before dangerous —
@@ -493,6 +519,7 @@ class SqlMigrationModel
     public function executeQueriesInOrder(array $queries): array
     {
         $results = [];
+        $stoppedEarly = false;
         foreach ($queries as $query) {
             if (!is_string($query) || trim($query) === '') {
                 continue;
@@ -510,8 +537,27 @@ class SqlMigrationModel
                         'status' => $r['status'],
                         'message' => $r['message'] ?? '',
                     ];
+                    // If dangerous query was skipped or failed, stop execution
+                    if (!in_array($r['status'] ?? '', ['success'])) {
+                        $stoppedEarly = true;
+                        break 2;  // exit outer foreach
+                    }
+                }
+                if ($stoppedEarly) {
+                    break;
                 }
             } else {
+                // If we already stopped early due to a dangerous skip, don't run safe queries
+                if ($stoppedEarly) {
+                    $results[] = [
+                        'query' => $query,
+                        'table' => $this->extractTableName($query),
+                        'backup' => null,
+                        'status' => 'skipped_early_stop',
+                        'message' => 'Migration stopped early due to previous dangerous query skip/failure',
+                    ];
+                    break;
+                }
                 foreach ($this->executeSafeQueries([$query]) as $r) {
                     $results[] = [
                         'query' => $r['query'],
@@ -521,6 +567,16 @@ class SqlMigrationModel
                         'message' => $r['message'] ?? '',
                     ];
                 }
+            }
+        }
+        // Mark overall result if stopped early
+        if ($stoppedEarly) {
+            $overallStatus = 'failed_early_stop';
+            $overallMessage = 'Migration stopped: dangerous query was skipped (no backup) or failed';
+            // Append overall info to the last result
+            if (count($results) > 0) {
+                $results[count($results)-1]['_overall_status'] = $overallStatus;
+                $results[count($results)-1]['_overall_message'] = $overallMessage;
             }
         }
         return $results;

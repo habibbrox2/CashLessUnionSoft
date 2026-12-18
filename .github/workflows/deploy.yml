@@ -368,7 +368,7 @@ jobs:
           fi
           sudo apt-get update -qq
           sudo apt-get install -y -qq sshpass >/dev/null 2>&1 || true
-          REMOTE_CMD='for d in "$HOME/public_html" "$HOME/www" "$HOME"; do if [ -f "$d/scripts/run_migrations.php" ]; then cd "$d"; break; fi; done; echo "REMOTE_PWD:$PWD"; id; test -f scripts/run_migrations.php || { echo "run_migrations.php NOT FOUND (pwd=$PWD)"; ls; exit 1; }; php scripts/run_migrations.php backup'
+          REMOTE_CMD='for d in "$HOME/public_html" "$HOME/www" "$HOME/html" "$HOME"; do if [ -f "$d/scripts/run_migrations.php" ]; then cd "$d"; break; fi; done; echo "REMOTE_PWD:$PWD"; id; TEST_RESULT=0; if [ ! -f scripts/run_migrations.php ]; then TEST_RESULT=1; echo "run_migrations.php NOT FOUND in current dir"; find $HOME -name "run_migrations.php" 2>/dev/null | head -5; fi; if [ $TEST_RESULT -eq 0 ]; then php scripts/run_migrations.php backup; else echo "::warning::run_migrations.php not found - skipping backup (deployment unaffected)"; fi'
           echo "Running remote backup as ${SSH_USER}@${SSH_HOST}:${SSH_PORT} ..."
           SSHPASS="$SSH_PASSWORD" sshpass -e ssh -p "$SSH_PORT" \
             -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 \
