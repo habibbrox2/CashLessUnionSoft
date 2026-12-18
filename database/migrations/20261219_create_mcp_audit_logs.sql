@@ -1,4 +1,4 @@
-﻿-- MCP audit/activity log table.
+-- MCP audit/activity log table.
 -- Stores sanitized MCP tool/OAuth activity for admin visibility.
 -- Apply before enabling DB-backed MCP log UI.
 
