@@ -159,6 +159,18 @@
         </div>
     </div>
 
+    {# === Union (EN + BN hidden fields) === #}
+    <div class="row align-items-center mb-3">
+        <div class="{{ govt_label }}">
+            <input type="hidden" name="{{ prefix }}_union_en" id="{{ prefix }}_union_en"
+                   value="{{ data[prefix~'_union_en']|default('') }}">
+        </div>
+        <div class="{{ govt_input }}">
+            <input type="hidden" name="{{ prefix }}_union_bn" id="{{ prefix }}_union_bn"
+                   value="{{ data[prefix~'_union_bn']|default('') }}">
+        </div>
+    </div>
+
     {# === Post Office (EN autocomplete + BN autocomplete) === #}
     <div class="row align-items-center mb-3">
         <div class="{{ govt_label }}">

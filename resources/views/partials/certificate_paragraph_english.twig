@@ -17,6 +17,10 @@
                 &nbsp; &nbsp;&nbsp; &nbsp; The above-mentioned person is a landless citizen. A request is being made to the Government for his/her rehabilitation.
             {% elseif certificate_type == 'death' %}
                 &nbsp; &nbsp;&nbsp; &nbsp; It is hereby certified that the above-mentioned person, {{ data.deceased_name }}, died. Date of death: {{ data.death_date | date('d-m-Y') }}. This certification is provided for appropriate use.
+            {% elseif certificate_type == 'death_certificate' %}
+                &nbsp; &nbsp;&nbsp; &nbsp; He died on {{ data.death_date | date('d-m-Y') }}. He was a permanent resident of Ward No. {{ data.present_ward_no }} of this Union.
+                <br><br>
+                &nbsp; &nbsp;&nbsp; &nbsp; This certificate is issued based on the verification of information provided by the Ward Member ({{ approval.verifier_name_bn }}) of this Union. It is to be noted that if any information provided in the application form by the applicant or the verifier is found to be incorrect, both parties shall be held personally responsible and this certificate shall be considered void.
             {% elseif certificate_type == 'yearlyincome' %}
                 &nbsp; &nbsp;&nbsp; &nbsp; This is to certify that the annual income of the above-mentioned person is Taka {{ data.yearly_income | number_format(0, '.', ',') }}.
             {% elseif certificate_type == 'disability' %}
