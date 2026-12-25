@@ -1,24 +1,26 @@
 {# partials/forms/success_modal.twig #}
 
 <!-- ================= Success Modal ================= -->
-<div id="successModal" class="custom-modal fade" tabindex="-1">
+<div id="successModal" class="custom-modal fade" tabindex="-1" aria-modal="true" aria-labelledby="successModalLabel">
     <div class="custom-modal-dialog">
         <div class="custom-modal-content shadow-lg rounded-3 p-4">
             <div class="custom-modal-header d-flex align-items-center border-bottom pb-3 mb-3">
                 <i class="fa fa-check-circle text-success fs-2 me-2"></i>
-                <h5 class="modal-title m-0">{{ certificate_type_bn ? (certificate_type_bn ~ ' - ') : '' }}আবেদন সফল!</h5>
-                <button type="button" class="btn-close ms-auto btn-close-modal" aria-label="Close"></button>
+                <h5 class="modal-title m-0" id="successModalLabel">
+                    {{ certificate_type_bn ? (certificate_type_bn ~ ' - ') : '' }}আবেদন সফল!
+                </h5>
+                <button type="button" class="btn-close ms-auto btn-close-modal" aria-label="Close" data-bs-dismiss="modal"></button>
             </div>
             <div class="custom-modal-body mb-3">
-                <p class="mb-2">আপনার আবেদনটি সফলভাবে সাবমিট হয়েছে।</p>
+                <p class="mb-2">আপনার আবেদনটি সফলভাবে সাবমিট হয়েছে。</p>
                 <ul class="list-group list-group-flush">
                     <li class="list-group-item"><b>আপনার ট্র্যাকিং নম্বর:</b> <span id="application_id"></span></li>
-                    <li class="list-group-item"><b>ইউনিয়ন কোড:</b> <span id="union_code"></span></li>
+                    <li class="list-group-item"><b>ইunitiয়ন কোড:</b> <span id="union_code"></span></li>
                     <li class="list-group-item"><b>RMO কোড:</b> <span id="rmo_code"></span></li>
                 </ul>
             </div>
             <div class="custom-modal-footer d-flex justify-content-end gap-2 flex-wrap">
-                <a href="#" id="approveApplication" class="btn btn-warning btn-sm" style="display:none;"><i class="fa fa-check-circle me-1"></i> অনুমোদন দিন</a>
+                <a href="#" id="approveApplication" class="btn btn-warning btn-sm" style="display:none;" target="_blank"><i class="fa fa-check-circle me-1"></i> অনুমোদন দিন</a>
                 <button class="btn btn-success btn-sm" id="downloadCopy"><i class="fa fa-download me-1"></i> আবেদন কপি ডাউনলোড</button>
                 <button class="btn btn-primary btn-sm" id="newApplication"><i class="fa fa-plus me-1"></i> নতুন আবেদন করুন</button>
             </div>
@@ -27,16 +29,18 @@
 </div>
 
 <!-- ================= Update Modal ================= -->
-<div id="updateModal" class="custom-modal fade" tabindex="-1">
+<div id="updateModal" class="custom-modal fade" tabindex="-1" aria-modal="true" aria-labelledby="updateModalLabel">
     <div class="custom-modal-dialog">
         <div class="custom-modal-content shadow-lg rounded-3 p-4">
             <div class="custom-modal-header d-flex align-items-center border-bottom pb-3 mb-3">
                 <i class="fa fa-check-circle text-info fs-2 me-2"></i>
-                <h5 class="modal-title m-0">{{ certificate_type_bn ? (certificate_type_bn ~ ' - ') : '' }}আবেদন আপডেট সফল!</h5>
-                <button type="button" class="btn-close ms-auto btn-close-modal" aria-label="Close"></button>
+                <h5 class="modal-title m-0" id="updateModalLabel">
+                    {{ certificate_type_bn ? (certificate_type_bn ~ ' - ') : '' }}আবেদন আপডেট সফল!
+                </h5>
+                <button type="button" class="btn-close ms-auto btn-close-modal" aria-label="Close" data-bs-dismiss="modal"></button>
             </div>
             <div class="custom-modal-body mb-3">
-                <p class="mb-2">আপনার আবেদনটি সফলভাবে আপডেট হয়েছে।</p>
+                <p class="mb-2">আপনার আবেদনটি সফলভাবে আপডেট হয়েছে。</p>
                 <ul id="updateChangeList" class="list-group list-group-flush mb-3"></ul>
                 <div id="updateLinks" class="d-flex gap-2 flex-wrap">
                     <a href="#" id="downloadCertificate" class="btn btn-info btn-sm" data-preview="" data-preview-title="সার্টিফিকেট"><i class="fa fa-download me-1"></i> সার্টিফিকেট ডাউনলোড করুন</a>
@@ -68,27 +72,79 @@
     pointer-events: auto;
 }
 
+.custom-modal.fade .custom-modal-dialog {
+    animation: modalIn 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
 
-.custom-modal-dialog {
+@keyframes modalIn {
+    from { opacity: 0; transform: translateY(-20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.custom-modal .custom-modal-dialog {
     max-width: 500px;
     width: 90%;
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+    overflow: hidden;
 }
 
-.btn-close-modal {
-    border: none;
-    font-size: 1.2rem;
+.custom-modal .custom-modal-header {
+    padding: 1.5rem 2rem;
+    border-bottom: 1px solid #dee2e6;
+    background: #f8f9fa;
+}
+
+.custom-modal .custom-modal-header .btn-close {
+    padding: 0;
     cursor: pointer;
-    transition: transform 0.2s;
-    opacity: 0.7;
-}
-.btn-close-modal:hover {
-    transform: rotate(90deg);
-    opacity: 1;
+    color: #6c757d;
+    transition: color 0.2s;
 }
 
-.list-group-item {
+.custom-modal .custom-modal-header .btn-close:hover {
+    color: #343a40;
+}
+
+.custom-modal .custom-modal-body {
+    padding: 2rem;
+}
+
+.custom-modal .custom-modal-body p {
+    color: #6c757d;
+    margin-bottom: 1.5rem;
+    font-size: 0.95rem;
+}
+
+.custom-modal .custom-modal-body ul {
+    padding-left: 1.25rem;
+}
+
+.custom-modal .custom-modal-body ul.list-group-flush {
+    margin-bottom: 1.5rem;
+}
+
+.custom-modal .custom-modal-body ul.list-group-flush .list-group-item {
     border: none;
     padding: 0.25rem 0;
+    font-size: 0.9rem;
+    color: #495057;
+}
+
+.custom-modal .custom-modal-footer {
+    padding: 1.5rem 2rem;
+    border-top: 1px solid #dee2e6;
+    background: #f8f9fa;
+    display: flex;
+    justify-content: flex-end;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.custom-modal .custom-modal-footer .btn {
+    flex: 0 0 auto;
+    min-width: 120px;
 }
 
 /* ===== Validation Error Styling ===== */
@@ -97,23 +153,26 @@
     box-shadow: 0 0 0 0.2rem rgba(220, 53, 69, 0.25) !important;
     background-color: #fff5f5 !important;
 }
+
 .is-required-empty:focus {
     box-shadow: 0 0 0 0.25rem rgba(220, 53, 69, 0.4) !important;
 }
+
 select.is-required-empty {
     background-color: #fff5f5 !important;
 }
+
 .validation-error-text {
     color: #dc3545;
     font-size: 0.85em;
     margin-top: 4px;
     display: none;
 }
+
 .validation-error-text.show {
     display: block;
 }
 </style>
-
 
 <!-- ================= JS Handling ================= -->
 <script>
@@ -152,7 +211,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     if (!error || !error.classList.contains('validation-error-text')) {
                         error = document.createElement('small');
                         error.className = 'validation-error-text';
-                        error.textContent = '\u099C\u09A8\u09CD\u09AE\u09A4\u09BE\u09B0\u09BF\u0996 \u0985\u09A5\u09AC\u09BE \u09AE\u09C3\u09A4\u09CD\u09AF\u09C1\u09B8\u09BE\u09B2 \u09AF\u09C7\u0995\u09CB\u09A8\u09CB \u098F\u0995\u099F\u09BF \u09A6\u09BF\u09A8';
+                        error.textContent = 'এই ফিল্ডটি আব requisite';
                         el.parentNode.insertBefore(error, el.nextSibling);
                     }
                     error.classList.add('show');
@@ -168,7 +227,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (!error2 || !error2.classList.contains('validation-error-text')) {
                     error2 = document.createElement('small');
                     error2.className = 'validation-error-text';
-                    error2.textContent = '\u098F\u0987 \u09AB\u09BF\u09B2\u09CD\u09A1\u099F\u09BF \u09AA\u09C2\u09B0\u09A3 \u0995\u09B0\u09C1\u09A8';
+                    error2.textContent = 'এই ফিল্ডটি আব requisite';
                     el.parentNode.insertBefore(error2, el.nextSibling);
                 }
                 error2.classList.add('show');
@@ -205,7 +264,7 @@ document.addEventListener('DOMContentLoaded', function () {
         var appIdInput = form.querySelector("input[name='application_id']");
         var isUpdate = Boolean(appIdInput && appIdInput.value);
         var url = form.action;
-        var restoreBtn = submitButton ? btnLoading(submitButton, '\u099C\u09AE\u09BE \u09A6\u09C7\u0993\u09AF\u09BC\u09BE \u09B9\u099A\u09CD\u099B\u09C7...') : function(){};
+        var restoreBtn = submitButton ? btnLoading(submitButton, 'আপডেট হচ্ছে...') : function(){};
 
         fetch(url, { method: 'POST', body: new FormData(form) })
         .then(function(resp) { return resp.json(); })
@@ -224,22 +283,22 @@ document.addEventListener('DOMContentLoaded', function () {
                     var existingSonod = response.sonod_number || (document.getElementById('sonod_number') ? document.getElementById('sonod_number').value : '');
                     if (isLoggedIn && existingSonod) {
                         certLink.setAttribute('data-preview', '/application/' + certificateType + '/bangla/' + existingSonod);
-                        certLink.textContent = '\u09B8\u09BE\u09B0\u09CD\u099F\u09BF\u09AB\u09BF\u0995\u09C7\u099F \u09A1\u09BE\u0989\u09A8\u09B2\u09CB\u09A1 \u0995\u09B0\u09C1\u09A8';
+                        certLink.textContent = 'সরchait করুন';
                         certLink.style.display = '';
                     } else if (response.sonod_number) {
                         certLink.setAttribute('data-preview', '/application/' + certificateType + '/bangla/' + response.sonod_number);
-                        certLink.textContent = '\u09B8\u09BE\u09B0\u09CD\u099F\u09BF\u09AB\u09BF\u0995\u09C7\u099F \u09A1\u09BE\u0989\u09A8\u09B2\u09CB\u09A1 \u0995\u09B0\u09C1\u09A8';
+                        certLink.textContent = 'সরchait করুন';
                         certLink.style.display = '';
                     } else if (response.application_id) {
                         certLink.href = '/applications/' + certificateType + '/approve/' + response.application_id;
-                        certLink.textContent = '\u0985\u09A8\u09C1\u09AE\u09CB\u09A6\u09A8 \u09A6\u09BF\u09A8 / \u09A6\u09C7\u0996\u09C1\u09A8';
+                        certLink.textContent = ' angesehen';
                         certLink.style.display = '';
                     } else {
                         certLink.style.display = 'none';
                     }
                     document.getElementById('updateModal').classList.add('show');
                     if (response.upload_warning) {
-                        Swal.fire({ icon: 'warning', title: '\u099B\u09AC\u09BF \u0986\u09AA\u09B2\u09CB\u09A1 \u09B8\u09A4\u09B0্\u0995\u09A4\u09BE', text: response.upload_warning, timer: 6000, timerProgressBar: true, showConfirmButton: true, confirmButtonText: '\u09A0\u09BF\u0995 \u0986\u099B\u09C7' });
+                        Swal.fire({ icon: 'warning', title: 'ছবি আপলোড警告', text: response.upload_warning, timer: 6000, timerProgressBar: true, showConfirmButton: true, confirmButtonText: 'Okay' });
                     }
                 } else {
                     document.getElementById('application_id').textContent = response.application_id || 'N/A';
@@ -249,12 +308,13 @@ document.addEventListener('DOMContentLoaded', function () {
                     if (isLoggedIn && response.application_id) {
                         approveBtn.href = '/applications/' + certificateType + '/approve/' + response.application_id;
                         approveBtn.style.display = '';
+                        approveBtn.target = '_blank';
                     } else {
                         approveBtn.style.display = 'none';
                     }
                     document.getElementById('successModal').classList.add('show');
                     if (response.upload_warning) {
-                        Swal.fire({ icon: 'warning', title: '\u099B\u09AC\u09BF \u0986\u09AA\u09B2\u09CB\u09A1 \u09B8\u09A4\u09B0\u09CD\u0995\u09A4\u09BE', text: response.upload_warning, timer: 6000, timerProgressBar: true, confirmButtonText: '\u09A0\u09BF\u0995 \u0986\u099B\u09C7' });
+                        Swal.fire({ icon: 'warning', title: 'ছবি upload警告', text: response.upload_warning, timer: 6000, timerProgressBar: true, showConfirmButton: true, confirmButtonText: 'Okay' });
                     }
                 }
             } else {
@@ -262,10 +322,10 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         })
         .catch(function (error) {
-            var message = "\u26A0\uFE0F \u0995\u09BF\u099B\u09C1 \u09B8\u09AE\u09B8\u09CD\u09AF\u09BE \u09B9\u09AF\u09BC\u09C7\u099B\u09C7, \u0986\u09AC\u09BE\u09B0 \u099A\u09C7\u09B7\u09CD\u099F\u09BE \u0995\u09B0\u09C1\u09A8\u0964";
+            var message = "Warning! submission failed, please try again";
             if (error && error.text) {
                 error.text().then(function(text) {
-                    try { var resp = JSON.parse(text); if (resp.message) message = "\u26A0\uFE0F " + resp.message; } catch(e) {}
+                    try { var resp = JSON.parse(text); if (resp.message) message = "Warning! " + resp.message; } catch(e) {}
                     Swal.fire('Error', message, 'error');
                 });
             } else {
@@ -281,6 +341,7 @@ document.addEventListener('DOMContentLoaded', function () {
         form.reset();
     });
 
+    // Close modal on button click
     document.addEventListener('click', function (e) {
         var closeBtn = e.target.closest('.btn-close-modal');
         if (closeBtn) {
@@ -289,12 +350,14 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 
+    // Close modal when clicking outside
     document.addEventListener('click', function (e) {
         if (e.target.classList.contains('custom-modal') && e.target.classList.contains('show')) {
             e.target.classList.remove('show');
         }
     });
 
+    // Close modal with Escape key
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
             document.querySelectorAll('.custom-modal.show').forEach(function(m) { m.classList.remove('show'); });
@@ -305,7 +368,7 @@ document.addEventListener('DOMContentLoaded', function () {
         var applicantId = document.getElementById('application_id').textContent.trim() || '0';
         var unionCode = document.getElementById('union_code').textContent.trim() || '0';
         var rmoCode = document.getElementById('rmo_code').textContent.trim() || '0';
-        openPreview('/' + certificateType + '_verify/application/' + applicantId, '\u0986\u09AC\u09C7\u09A6\u09A8 \u0995\u09AA\u09BF');
+        openPreview('/' + certificateType + '_verify/application/' + applicantId, 'আবেদন কপি');
     });
 });
 </script>

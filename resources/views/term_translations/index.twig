@@ -233,7 +233,8 @@ function resetForm() {
     document.getElementById('termForm').reset();
     document.getElementById('id').value = '';
     document.getElementById('slug').dataset.oldSlug = '';
-    document.getElementById('responseMessage').innerHTML = '';
+    var responseMessageEl = document.getElementById('responseMessage');
+    if (responseMessageEl) responseMessageEl.innerHTML = '';
     setEditMode(false);
 }
 

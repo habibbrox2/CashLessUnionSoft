@@ -247,6 +247,15 @@ document.addEventListener('DOMContentLoaded', function () {
                             const selectedUnion = unionSelectEl?.selectedOptions[0]?.dataset?.nameBn || '';
                             uniEl.value = selectedUnion;
                         }
+                        // Also populate hidden inputs for form submission
+                        const unionEnEl = document.getElementById(prefix + '_union_en');
+                        if (unionEnEl) {
+                            unionEnEl.value = unionSelectEl?.selectedOptions[0]?.dataset?.nameEn || '';
+                        }
+                        const unionBnEl = document.getElementById(prefix + '_union_bn');
+                        if (unionBnEl) {
+                            unionBnEl.value = unionSelectEl?.selectedOptions[0]?.dataset?.nameBn || '';
+                        }
                         const unionNameForPo = unionSelectEl?.selectedOptions[0]?.dataset?.nameEn || unionSelectEl?.value;
                         window.postOfficeDebugLog('[post-office] update form prefill', {
                             prefix: prefix,
