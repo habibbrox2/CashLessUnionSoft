@@ -408,7 +408,7 @@ $mcpResolveUnionFromAddress = static function (array $args) use ($mysqli, $norma
 
     // 2) Post office -> union name (then resolve union)
     if ($postOffice !== '' && count($matches) < $limit) {
-        $stmt = $mysqli->prepare("SELECT union_name, upazila_name, district_name, en_name, bn_name, post_code FROM post_offices WHERE LOWER(TRIM(en_name)) = LOWER(TRIM(?)) OR bn_name = ? OR LOWER(TRIM(union_name)) = LOWER(TRIM(?)) LIMIT 10");
+        $stmt = $mysqli->prepare("SELECT union_name, upazila_name, en_name, bn_name, post_code FROM post_offices WHERE LOWER(TRIM(en_name)) = LOWER(TRIM(?)) OR bn_name = ? OR LOWER(TRIM(union_name)) = LOWER(TRIM(?)) LIMIT 10");
         $stmt->bind_param('sss', $postOffice, $postOffice, $postOffice);
         $stmt->execute();
         $poRows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -416,13 +416,11 @@ $mcpResolveUnionFromAddress = static function (array $args) use ($mysqli, $norma
         foreach ($poRows as $po) {
             $poUnion = trim((string)($po['union_name'] ?? ''));
             $poUpazila = trim((string)($po['upazila_name'] ?? ''));
-            $poDistrict = trim((string)($po['district_name'] ?? ''));
             if ($poUnion === '') continue;
             $sql = "SELECT * FROM unions WHERE (LOWER(TRIM(union_name_en)) = LOWER(TRIM(?)) OR union_name_bn = ?) ";
             $params = [$poUnion, $poUnion];
             $types = 'ss';
             if ($poUpazila !== '') { $sql .= " AND (LOWER(TRIM(upazila_name_en)) = LOWER(TRIM(?)) OR upazila_name_bn = ?)"; $params[] = $poUpazila; $params[] = $poUpazila; $types .= 'ss'; }
-            if ($poDistrict !== '') { $sql .= " AND (LOWER(TRIM(district_name_en)) = LOWER(TRIM(?)) OR district_name_bn = ?)"; $params[] = $poDistrict; $params[] = $poDistrict; $types .= 'ss'; }
             $sql .= " LIMIT 10";
             $stmt2 = $mysqli->prepare($sql);
             $stmt2->bind_param($types, ...$params);

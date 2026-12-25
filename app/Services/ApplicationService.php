@@ -23,6 +23,7 @@ class ApplicationService
     private ApplicationManager $appManager;
     private ?UnionModel $unionModel = null;
     private ?GeoService $geoService = null;
+    private ?AddressModel $addressModel = null;
 
     public function __construct(mysqli $mysqli)
     {
