@@ -307,27 +307,8 @@
                     <tr>
                         <td style="font-size:17px; padding-left:50px;" height="80">
                             &nbsp;&nbsp;&nbsp;&nbsp;
-                            {{ data.deceased_name }} অত্র ইউনিয়নের একজন বাসিন্দা ছিলেন।
-                            তিনি {{ data.death_date | date('d-m-Y') | bn }} তারিখে মৃত্যুবরণ করিয়াছেন।
-                            মৃত্যুর সময় তাহার বয়স ছিল আনুমানিক {{ data.age | default('') | bn }} বৎসর।
-                            তাহার মৃত্যুর বিষয়টি স্থানীয়ভাবে সর্বজনবিদিত এবং এই মর্মে সনদ প্রদান করা হইল।
-                        </td>
-                    </tr>
-                    <tr>
-                        <td style="padding-left:72px; font-size:17px; height:20px;">
-                            মহান আল্লাহ তাহার রুহের মাগফিরাত করুন।
-                        </td>
-                    </tr>
-                </table>
-
-                {% elseif certificate_type == .death. %}
-                {# ── Detailed Death Certificate ── #}
-                <table border="0" width="98%" cellpadding="0" cellspacing="0" style="border-collapse:collapse; margin:0 auto; padding-top:10px;">
-                    <tr>
-                        <td style="font-size:17px; padding-left:50px;" height="80">
-                            &nbsp;&nbsp;&nbsp;&nbsp;
                             {{ data.deceased_name }} অত্র ইউনিয়নের {{ data.permanent_ward_no|bn }} নং ওয়ার্ডের স্থায়ী বাসিন্দা ছিলেন।
-                            {{ data.death_date | date('d-m-Y') | bn }} ইং তারিখে mortal_bound করিয়াছেন।
+                            {{ data.death_date | date('d-m-Y') | bn }} ইং তারিখে মৃত্যু বরণ করিয়াছেন।
                             অত্র ইউনিয়নের ওয়ার্ড সদস্য ({{ approval.verifier_name_bn }}) প্রদত্ত তথ্যগুলির যাচাই বাছাই এর ভিত্তিতে এই সনদটি প্রদান করা হলো।
                         </td>
                     </tr>

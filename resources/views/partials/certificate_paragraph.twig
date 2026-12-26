@@ -22,7 +22,9 @@
             {% elseif certificate_type == 'vumihin' %}
                 &nbsp; &nbsp;&nbsp; &nbsp; উক্ত ব্যক্তi একটি ভূমিহীন নাগরিক। সরকারের কাছে তার জন্য পুনর্বাসনের অনুরোধ জানানো যাচ্ছে।
             {% elseif certificate_type == 'death' %}
-                &nbsp; &nbsp;&nbsp; &nbsp; উদিকে ব্যক্তi {{ data.deceased_name }} মৃত্যুবরণishna। মৃত্যুর তারিখ: {{ data.death_date | date('d-m-Y') | bn_number }}। এই প্রত্যয়ন যথাযথ ব্যবহারের জন্য প্রদান করা হলো।
+                &nbsp; &nbsp;&nbsp; &nbsp; তিনি গত {{ data.death_date | date('d-m-Y') | bn_number }} ইং তারিখে মৃত্যু বরণ করিয়াছেন। তিনি অত্র ইউনিয়নের {{ data.present_ward_no | bn }} নং ওয়ার্ডের স্থায়ী বাসিন্দা ছিলেন।
+                <br><br>
+                &nbsp; &nbsp;&nbsp; &nbsp; অত্র ইউনিয়নের ওয়ার্ড সদস্য ({{ approval.verifier_name_bn }}) এর প্রদত্ত তথ্যের যাচাই বাছাই এর ভিত্তিতে এই সনদটি প্রদান করা হলো। উল্লেখ্য যে আবেদন পত্রে আবেদনকারী বা যাচাইকারী কর্তৃক কোন তথ্য ভূল প্রদান করা হলে উভয়ে ব্যক্তিগত ভাবে দায়ী থাকবে এবং সনদটি বাতিল বলে গণ্য হবে।
             {% elseif certificate_type == 'yearlyincome' %}
                 &nbsp; &nbsp;&nbsp; &nbsp; উদিকে ব্যক্তির বার্ষিক আয় আনুমানিক {{ data.income_amount | bn_number }} টাকা।
             {% elseif certificate_type == 'family' %}

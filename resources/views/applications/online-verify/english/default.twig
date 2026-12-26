@@ -289,25 +289,6 @@
                 <tr>
                     <td style="font-size:12pt; padding-left:37.5pt;" height="60pt">
                         &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-                        {{ data.deceased_name }} was a resident under {{ union.union_name_en|default(union.union_name_bn) }}.
-                        He/She passed away on {{ data.death_date | date('d-m-Y') }}.
-                        At the time of death, his/her approximate age was {{ data.age | default('') }} years.
-                        The fact of his/her death is commonly known in the locality and this certificate is issued accordingly.
-                    </td>
-                </tr>
-                <tr>
-                    <td style="padding-left:54pt; font-size:12pt; height:15pt;">
-                        May the Almighty grant his/her soul eternal peace.
-                    </td>
-                </tr>
-            </table>
-
-            {% elseif certificate_type == .death. %}
-            {# ── Detailed Death Certificate ── #}
-            <table border="0" width="98%" cellpadding="0" cellspacing="0" style="border-collapse:collapse; margin:0 auto; padding-top:7.5pt;">
-                <tr>
-                    <td style="font-size:12pt; padding-left:37.5pt;" height="60pt">
-                        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
                         {{ data.deceased_name }} was a permanent resident of Ward No. {{ data.permanent_ward_no }} under {{ union.union_name_en|default(union.union_name_bn) }}.
                         He died on {{ data.death_date | date('d-m-Y') }}.
                         This certificate is issued based on the verification of information provided by the Ward Member ({{ approval.verifier_name_en }}) of this Union.
