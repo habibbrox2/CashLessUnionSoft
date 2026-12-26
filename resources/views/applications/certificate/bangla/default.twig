@@ -255,9 +255,15 @@
                 </tr>
 
                 <tr class="person-info">
+                    <td>ওয়ার্ড নং</td>
+                    <td>: {{ data.present_ward_no | bn_number }}</td>
+                </tr>
+                {% if certificate_type != 'death' and data.certificate_type != 'death' %}
+                <tr class="person-info">
                     <td>জন্ম তারিখ</td>
                     <td>: {{ data.birth_date | date('d-m-Y') | bn_number }}</td>
                 </tr>
+                {% endif %}
             </table>
 
             <!-- Paragraph (partials/certificate_paragraph.twig include) -->

@@ -301,10 +301,12 @@
         <td>Ward No</td>
         <td>: {{ data.present_ward_no }}</td>
     </tr>
+    {% if certificate_type != 'death' and data.certificate_type != 'death' %}
     <tr class="person-info">
         <td>Date of Birth</td>
         <td>: {{ data.birth_date | date('d-m-Y') }}</td>
     </tr>
+    {% endif %}
 </table>
 
             <!-- Paragraph Section -->
