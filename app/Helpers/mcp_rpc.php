@@ -60,6 +60,116 @@ if (!function_exists('getMcpToolDefinitions')) {
                 ],
             ],
             [
+                'name' => 'list_birth_records',
+                'description' => 'Search and list local birth registration records from the same birth_applications dataset used by the CashLessUnionSoft frontend. Superadmin-only. Returns a bounded list; search supports registration number, name, parents, office and address.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'search' => ['type' => 'string', 'description' => 'Optional search text.'],
+                        'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'description' => 'Page size (default 50, max 100).'],
+                        'offset' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Zero-based result offset.'],
+                    ],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
+                'name' => 'get_birth_record',
+                'description' => 'Get one local birth registration record by numeric record ID. Internal verification secrets are excluded. Superadmin-only.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'id' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Birth record ID.'],
+                    ],
+                    'required' => ['id'],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
+                'name' => 'get_birth_pdf_download_link',
+                'description' => 'Generate a short-lived HMAC-signed PDF download URL for one local birth registration record. Superadmin-only; the URL is bound to the record ID and expires in 60–3600 seconds.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'id' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Birth record ID.'],
+                    ],
+                    'required' => ['id'],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
+                'name' => 'create_birth_record',
+                'description' => 'Create a local birth registration record using the same BirthService and field validation as the frontend. Before calling, show the complete record data to the user and obtain explicit confirmation. Superadmin-only.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'record' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'registration_number' => ['type' => 'string'],
+                                'date_of_registration' => ['type' => 'string', 'description' => 'Date; YYYY-MM-DD preferred.'],
+                                'date_of_issuance' => ['type' => 'string', 'description' => 'Date; YYYY-MM-DD preferred.'],
+                                'name_bn' => ['type' => 'string'],
+                                'name_en' => ['type' => 'string'],
+                                'sex' => ['type' => 'string', 'enum' => ['male', 'female', 'other']],
+                                'birth_date' => ['type' => 'string', 'description' => 'Required date; YYYY-MM-DD preferred.'],
+                                'father_name_bn' => ['type' => 'string'],
+                                'father_name_en' => ['type' => 'string'],
+                                'father_nationality_bn' => ['type' => 'string'],
+                                'father_nationality_en' => ['type' => 'string'],
+                                'mother_name_bn' => ['type' => 'string'],
+                                'mother_name_en' => ['type' => 'string'],
+                                'mother_nationality_bn' => ['type' => 'string'],
+                                'mother_nationality_en' => ['type' => 'string'],
+                                'district_office_bn' => ['type' => 'string'],
+                                'district_office_en' => ['type' => 'string'],
+                                'upazila_office_bn' => ['type' => 'string'],
+                                'upazila_office_en' => ['type' => 'string'],
+                                'union_office_bn' => ['type' => 'string'],
+                                'union_office_en' => ['type' => 'string'],
+                                'office_name_bn' => ['type' => 'string'],
+                                'office_name_en' => ['type' => 'string'],
+                                'country_bn' => ['type' => 'string'],
+                                'country_en' => ['type' => 'string'],
+                                'district_bn' => ['type' => 'string'],
+                                'district_en' => ['type' => 'string'],
+                                'permanent_address_bn' => ['type' => 'string'],
+                                'permanent_address_en' => ['type' => 'string'],
+                            ],
+                            'required' => ['name_bn', 'birth_date'],
+                            'additionalProperties' => false,
+                        ],
+                    ],
+                    'required' => ['record'],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
+                'name' => 'update_birth_record',
+                'description' => 'Update an existing local birth registration record using the same BirthService as the frontend. Before calling, show the record ID and all proposed field changes and obtain explicit confirmation. Superadmin-only.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'id' => ['type' => 'integer', 'minimum' => 1],
+                        'record' => ['type' => 'object', 'description' => 'Fields to save; name_bn and birth_date are required by the current frontend service.'],
+                    ],
+                    'required' => ['id', 'record'],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
+                'name' => 'delete_birth_record',
+                'description' => 'Permanently delete a local birth registration record. This is irreversible. Only call after the user explicitly confirms deletion of the exact record; confirmation must be the literal string DELETE. Superadmin-only.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'id' => ['type' => 'integer', 'minimum' => 1],
+                        'confirmation' => ['type' => 'string', 'enum' => ['DELETE']],
+                    ],
+                    'required' => ['id', 'confirmation'],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
                 'name' => 'get_certificate_types',
                 'description' => 'List all available Union Parishad certificate types (e.g., nagorik, trade, warish, character) and their Bangla/English names.',
                 'inputSchema' => [

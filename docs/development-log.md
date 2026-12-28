@@ -45,3 +45,31 @@ Append concise entries for substantial work. Keep this file factual and do not i
 - Decisions: PR #28 could not be merged directly because `feat/mcp-api` has no common ancestor with `main` (unrelated histories after the history rewrite) and its routes predated the superadmin-only policy; its single feature commit was cherry-picked onto `main` as `feat/mcp-union-search-tools`, adapted (`requireMcpAuth(null, true)` on all new routes), merged (#30), and #28 closed as superseded.
 - Validation: PASS — `php -l` clean on edited PHP files; `vendor/bin/phpunit --bootstrap tests/bootstrap.php tests/Unit/` (39 tests, 96 assertions, 0 failures, 5 skipped DB-dependent); CI "Test & Lint" (incl. Node `mcp-server` build/test) passed on #29 and #30; #29 merged at `0c3775f`, #30 merged at `32139fa`; #28 closed.
 - Follow-up: none outstanding for this work item; production rollout still requires applying `database/migrations/20261206_create_mcp_oauth_tables.sql` and re-registering OAuth clients.
+
+
+## 2026-12-29 — Local Birth Registration MCP Tools (ALIF-HOME)
+
+- Confirmed the frontend birth workflow uses `birth_applications`, `BirthController`, `BirthService`, and `BirthApplicationModel`; it is separate from the generic certificate `applications` workflow and from the BDRIS CAPTCHA lookup flow.
+- Added five MCP tools to both the PHP stateless MCP registry/executor and the Node MCP server: `list_birth_records`, `get_birth_record`, `create_birth_record`, `update_birth_record`, and `delete_birth_record`.
+- Added superadmin-protected REST endpoints under `/api/mcp/births/*`; create/update delegate to the existing `BirthService` to retain frontend validation/date normalization. Search uses prepared statements and bounded pagination (max 100); record detail excludes internal BDRIS verification fields. Update preserves those fields server-side. Delete requires the exact confirmation value `DELETE` and a prior explicit user confirmation.
+- Preserved the existing frontend `/api/births` behavior: calling `formatBirthList()` without MCP pagination arguments still returns the full list.
+- Validation: PHP lint passed for modified PHP files; focused PHPUnit passed (3 tests, 26 assertions); TypeScript MCP build passed; Node MCP tests passed (4 tests). `git diff --check` and final Git status still need final confirmation.
+- No database migration or live DB write was performed. No commit, push, merge, or deploy performed. Existing unrelated/uncommitted `get_fee_info` fix and regression test were preserved.
+
+
+## 2026-12-29 — Signed Birth PDF MCP Download
+
+- Added `get_birth_pdf_download_link` to PHP and Node MCP registries/executors.
+- Added authenticated link-generation endpoint `/api/mcp/births/pdf-link` and public signed-download endpoint `/api/mcp/births/pdf/{id}`. Link generation requires MCP superadmin auth; PDF retrieval verifies an HMAC-SHA256 signature bound to `birth_pdf|record_id|expires` before checking the record and invoking the existing `BirthService::generateBirthPdf()` flow.
+- Reuses the configured MCP signing secret and `MCP_DOWNLOAD_TTL`, clamped to 60–3600 seconds (default 900). Signed download responses are marked private/no-store; no bearer token is embedded in the URL.
+- Added unit coverage for valid, tampered, mismatched-record, expired and URL-generation cases, plus Node/PHP tool registry assertions.
+- No PDF was generated from live personal data; no DB writes. No commit, push, merge, or deploy.
+
+
+## 2026-12-29 — MCP Admin and Certificate PDF Runtime Error Fixes
+
+- Fixed `/admin/mcp/clients` and `/admin/mcp/logs` guard to use the actual `AuthService` API: `requireLogin()` (which enforces session inactivity via `getCurrentUserId()`) and `getUserData(false)`. Removed calls to nonexistent `checkSessionValidity()` and `getSessionUserData()`; retained the role_id 1–2 access policy.
+- Fixed stateless MCP `regenerate_certificate_pdf` executor: removed the undefined `mcpDownloadSignature()` call and now uses the existing `buildSignedCertificateUrl()` helper. Generated URLs now match the registered download route (`/api/mcp/certificates/download/{type}/{lang}/{sonod}` with `expires` and `token`), rather than the invalid `sig` query format. TTL is bounded to 60–3600 seconds.
+- Added `McpControllerCompatibilityTest` to guard both integration contracts.
+- Validation: PHP lint passed for both controllers and new test; focused PHPUnit passed (11 tests, 88 assertions); `git diff --check` passed.
+- Local worktree only. No production server edits, database changes, commit, push, merge, or deploy performed.

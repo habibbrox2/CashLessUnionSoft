@@ -84,6 +84,27 @@ final class McpAuthHelperTest extends TestCase
         $this->assertStringContainsString('token=', $url);
     }
 
+    public function testSignedBirthPdfTokenVerificationAndUrlGeneration(): void
+    {
+        $secret = 'unit-test-signing-secret';
+        $now = 1700000000;
+        $expiresAt = $now + 900;
+        $sig = generateSignedBirthPdfToken(42, $expiresAt, $secret);
+
+        $this->assertNotSame('', $sig);
+        $this->assertTrue(verifySignedBirthPdfToken(42, $expiresAt, $sig, $secret, $now));
+        $this->assertFalse(verifySignedBirthPdfToken(43, $expiresAt, $sig, $secret, $now));
+        $this->assertFalse(verifySignedBirthPdfToken(42, $expiresAt + 1, $sig, $secret, $now));
+        $this->assertFalse(verifySignedBirthPdfToken(42, $expiresAt, 'invalid', $secret, $now));
+        $this->assertFalse(verifySignedBirthPdfToken(42, $expiresAt, $sig, $secret, $expiresAt + 1));
+
+        $url = buildSignedBirthPdfUrl('https://example.com/', 42, 900, $secret, $now);
+        $this->assertStringStartsWith('https://example.com/api/mcp/births/pdf/42?', $url);
+        $this->assertStringContainsString('expires=' . $expiresAt, $url);
+        $this->assertStringContainsString('token=', $url);
+        $this->assertSame('', buildSignedBirthPdfUrl('https://example.com', 0, 900, $secret, $now));
+    }
+
     public function testOAuthSignedTokensAndPkceS256(): void
     {
         $secret = 'oauth-test-secret';

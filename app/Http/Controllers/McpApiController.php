@@ -10,6 +10,7 @@ global $mysqli, $twig, $router;
 
 $mcpAppService = new ApplicationService($mysqli);
 $mcpAppManager = $mcpAppService->getAppManager();
+$mcpBirthService = new BirthService($mysqli);
 
 require_once __DIR__ . '/../../Services/McpOAuthService.php';
 $mcpSigningSecret = getMcpSigningSecret();
@@ -86,6 +87,146 @@ $router->get('/api/mcp/health', function () {
     ]);
 });
 
+
+// ================================================================
+// BIRTH REGISTRATION RECORDS (same BirthService used by the frontend)
+// ================================================================
+$router->get('/api/mcp/births', function () use ($mcpBirthService) {
+    requireMcpAuth(null, true);
+    $search = trim(sanitize_input((string)($_GET['search'] ?? '')));
+    $limit = max(1, min(100, (int)($_GET['limit'] ?? 50)));
+    $offset = max(0, (int)($_GET['offset'] ?? 0));
+    $records = $mcpBirthService->formatBirthList($search, $limit, $offset);
+    respondSuccess('Birth records retrieved.', [
+        'count' => count($records),
+        'limit' => $limit,
+        'offset' => $offset,
+        'records' => $records,
+    ]);
+});
+
+$router->get('/api/mcp/births/details', function () use ($mcpBirthService) {
+    requireMcpAuth(null, true);
+    $id = (int)($_GET['id'] ?? 0);
+    $record = $mcpBirthService->getBirthDetails($id);
+    if (!$record) {
+        respondError('Birth record not found.', 404);
+    }
+    respondSuccess('Birth record retrieved.', ['record' => $record]);
+});
+
+$router->get('/api/mcp/births/pdf-link', function () use ($mcpBirthService, $resolveMcpBaseUrl) {
+    requireMcpAuth(null, true);
+    $id = (int)($_GET['id'] ?? 0);
+    if ($id <= 0 || !$mcpBirthService->getBirthDetails($id)) {
+        respondError('Birth record not found.', 404);
+    }
+
+    $configuredTtl = (int)getMcpEnvValue('MCP_DOWNLOAD_TTL', '900');
+    $ttl = max(60, min(3600, $configuredTtl > 0 ? $configuredTtl : 900));
+    $downloadUrl = buildSignedBirthPdfUrl($resolveMcpBaseUrl(), $id, $ttl);
+    if ($downloadUrl === '') {
+        respondError('Signed birth PDF link could not be generated.', 500);
+    }
+
+    respondSuccess('Signed birth PDF download link generated.', [
+        'birth_record_id' => $id,
+        'expires_in' => $ttl,
+        'download_url' => $downloadUrl,
+    ]);
+});
+
+$router->get('/api/mcp/births/pdf/{id}', function ($id = null) use ($mcpBirthService) {
+    $birthId = (int)$id;
+    $expiresAt = (int)($_GET['expires'] ?? 0);
+    $token = (string)($_GET['token'] ?? '');
+
+    if (!verifySignedBirthPdfToken($birthId, $expiresAt, $token)) {
+        respondError('Invalid or expired birth PDF download link.', 403);
+    }
+    if (!$mcpBirthService->getBirthDetails($birthId)) {
+        respondError('Birth record not found.', 404);
+    }
+
+    header('Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+    header('X-Content-Type-Options: nosniff');
+    $mcpBirthService->generateBirthPdf($birthId);
+});
+
+$router->post('/api/mcp/births/create', function () use ($mcpBirthService, $parseMcpPayload) {
+    requireMcpAuth(null, true);
+    $payload = $parseMcpPayload();
+    unset($payload['id'], $payload['verify_key'], $payload['verify_link']);
+    if (empty($payload['name_bn']) || empty($payload['birth_date'])) {
+        respondError('name_bn and birth_date are required.', 422);
+    }
+    try {
+        $result = $mcpBirthService->saveBirth($payload);
+        respondSuccess('Birth record created.', [
+            'id' => $result['id'],
+            'pdf_path' => $result['pdf_url'],
+            'message' => $result['alert']['message'] ?? 'Birth record created.',
+        ], 201);
+    } catch (\InvalidArgumentException $e) {
+        respondError($e->getMessage(), 422);
+    } catch (\Throwable $e) {
+        error_log('MCP birth create failed: ' . get_class($e));
+        respondError('Birth record could not be created.', 500);
+    }
+});
+
+$router->post('/api/mcp/births/update', function () use ($mcpBirthService, $parseMcpPayload) {
+    requireMcpAuth(null, true);
+    $payload = $parseMcpPayload();
+    $id = (int)($payload['id'] ?? 0);
+    if ($id <= 0) {
+        respondError('A valid birth record id is required.', 400);
+    }
+    if (!$mcpBirthService->getBirthDetails($id)) {
+        respondError('Birth record not found.', 404);
+    }
+    if (empty($payload['name_bn']) || empty($payload['birth_date'])) {
+        respondError('name_bn and birth_date are required.', 422);
+    }
+    unset($payload['verify_key'], $payload['verify_link']);
+    // Preserve internal BDRIS verification fields; they are not MCP-editable.
+    $existing = $mcpBirthService->getModel()->getById($id);
+    $payload['verify_key'] = $existing['verify_key'] ?? '';
+    $payload['verify_link'] = $existing['verify_link'] ?? '';
+    try {
+        $result = $mcpBirthService->saveBirth($payload);
+        respondSuccess('Birth record updated.', [
+            'id' => $result['id'],
+            'pdf_path' => $result['pdf_url'],
+            'message' => $result['alert']['message'] ?? 'Birth record updated.',
+        ]);
+    } catch (\InvalidArgumentException $e) {
+        respondError($e->getMessage(), 422);
+    } catch (\Throwable $e) {
+        error_log('MCP birth update failed: ' . get_class($e));
+        respondError('Birth record could not be updated.', 500);
+    }
+});
+
+$router->post('/api/mcp/births/delete', function () use ($mcpBirthService, $parseMcpPayload) {
+    requireMcpAuth(null, true);
+    $payload = $parseMcpPayload();
+    $id = (int)($payload['id'] ?? 0);
+    if ($id <= 0 || ($payload['confirmation'] ?? '') !== 'DELETE') {
+        respondError('A valid id and confirmation="DELETE" are required.', 400);
+    }
+    if (!$mcpBirthService->getBirthDetails($id)) {
+        respondError('Birth record not found.', 404);
+    }
+    try {
+        $result = $mcpBirthService->deleteBirth($id);
+        respondSuccess('Birth record deleted.', ['id' => $id, 'message' => $result['alert']['message']]);
+    } catch (\Throwable $e) {
+        error_log('MCP birth delete failed: ' . get_class($e));
+        respondError('Birth record could not be deleted.', 404);
+    }
+});
 
 // ================================================================
 // 2. LIST CERTIFICATE TYPES
@@ -692,7 +833,7 @@ $router->get('/api/mcp/applications/search', function () use ($mcpAppManager) {
 // ================================================================
 // 7. PURE PHP STATELESS MCP ENDPOINT (/mcp) FOR SHARED HOSTING
 // ================================================================
-$mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService, $mcpAppManager, $resolveMcpBaseUrl, $mcpListUnions, $mcpResolveUnionFromAddress, $normalizeWarishMembersForSubmit, $mysqli, $normalizeMcpUnionRow): array {
+$mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService, $mcpAppManager, $mcpBirthService, $resolveMcpBaseUrl, $mcpListUnions, $mcpResolveUnionFromAddress, $normalizeWarishMembersForSubmit, $mysqli, $normalizeMcpUnionRow): array {
     switch ($toolName) {
         case 'mcp_health_status':
             $dbOk = false;
@@ -730,7 +871,7 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
         case 'get_fee_info':
             $feeName = trim((string)($args['fee_name'] ?? ''));
             if ($feeName !== '') {
-                $stmt = $mysqli->prepare("SELECT fee_name, fee_value, fee_description FROM fee_manage WHERE fee_name = ? LIMIT 1");
+                $stmt = $mysqli->prepare("SELECT fee_name, fee_value FROM fee_manage WHERE fee_name = ? LIMIT 1");
                 if (!$stmt) throw new RuntimeException('Failed to query fee.');
                 $stmt->bind_param('s', $feeName);
                 $stmt->execute();
@@ -739,7 +880,7 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
                 if (!$row) throw new RuntimeException('Fee not found: ' . $feeName);
                 return ['fee' => $row];
             }
-            $res = $mysqli->query("SELECT fee_name, fee_value, fee_description FROM fee_manage ORDER BY fee_name ASC LIMIT 200");
+            $res = $mysqli->query("SELECT fee_name, fee_value FROM fee_manage ORDER BY fee_name ASC LIMIT 200");
             if (!$res) throw new RuntimeException('Failed to list fees.');
             $rows = $res->fetch_all(MYSQLI_ASSOC);
             $res->free();
@@ -749,6 +890,72 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
             $unionId = isset($args['union_id']) && $args['union_id'] !== '' ? (int)$args['union_id'] : null;
             $types = $mcpAppManager->CertificateTypeLists($unionId);
             return ['count' => count($types), 'types' => $types];
+
+        case 'list_birth_records': {
+            $search = sanitize_input((string)($args['search'] ?? ''));
+            $limit = max(1, min(100, (int)($args['limit'] ?? 50)));
+            $offset = max(0, (int)($args['offset'] ?? 0));
+            $records = $mcpBirthService->formatBirthList($search, $limit, $offset);
+            return ['count' => count($records), 'limit' => $limit, 'offset' => $offset, 'records' => $records];
+        }
+
+        case 'get_birth_record': {
+            $id = (int)($args['id'] ?? 0);
+            $record = $mcpBirthService->getBirthDetails($id);
+            if (!$record) throw new RuntimeException('Birth record not found.');
+            return ['record' => $record];
+        }
+
+        case 'get_birth_pdf_download_link': {
+            $id = (int)($args['id'] ?? 0);
+            if ($id <= 0 || !$mcpBirthService->getBirthDetails($id)) {
+                throw new RuntimeException('Birth record not found.');
+            }
+            $configuredTtl = (int)getMcpEnvValue('MCP_DOWNLOAD_TTL', '900');
+            $ttl = max(60, min(3600, $configuredTtl > 0 ? $configuredTtl : 900));
+            $url = buildSignedBirthPdfUrl($resolveMcpBaseUrl(), $id, $ttl);
+            if ($url === '') throw new RuntimeException('Signed birth PDF link could not be generated.');
+            return [
+                'birth_record_id' => $id,
+                'expires_in' => $ttl,
+                'download_url' => $url,
+            ];
+        }
+
+        case 'create_birth_record': {
+            $record = is_array($args['record'] ?? null) ? $args['record'] : [];
+            if (empty($record['name_bn']) || empty($record['birth_date'])) {
+                throw new InvalidArgumentException('record.name_bn and record.birth_date are required.');
+            }
+            unset($record['verify_key'], $record['verify_link'], $record['id']);
+            $result = $mcpBirthService->saveBirth($record);
+            return ['status' => 'success', 'id' => $result['id'], 'pdf_path' => $result['pdf_url']];
+        }
+
+        case 'update_birth_record': {
+            $id = (int)($args['id'] ?? 0);
+            $record = is_array($args['record'] ?? null) ? $args['record'] : [];
+            if ($id <= 0 || empty($record['name_bn']) || empty($record['birth_date'])) {
+                throw new InvalidArgumentException('id, record.name_bn and record.birth_date are required.');
+            }
+            $existing = $mcpBirthService->getModel()->getById($id);
+            if (!$existing) throw new RuntimeException('Birth record not found.');
+            unset($record['verify_key'], $record['verify_link'], $record['id']);
+            $record['id'] = $id;
+            $record['verify_key'] = $existing['verify_key'] ?? '';
+            $record['verify_link'] = $existing['verify_link'] ?? '';
+            $result = $mcpBirthService->saveBirth($record);
+            return ['status' => 'success', 'id' => $result['id'], 'pdf_path' => $result['pdf_url']];
+        }
+
+        case 'delete_birth_record': {
+            $id = (int)($args['id'] ?? 0);
+            if ($id <= 0 || ($args['confirmation'] ?? '') !== 'DELETE') {
+                throw new InvalidArgumentException('id and confirmation="DELETE" are required.');
+            }
+            if (!$mcpBirthService->getBirthDetails($id)) throw new RuntimeException('Birth record not found.');
+            return ['id' => $id] + $mcpBirthService->deleteBirth($id);
+        }
 
         case 'submit_certificate_application':
             $certificateType = sanitize_input((string)($args['certificate_type'] ?? 'application'));
@@ -1318,11 +1525,23 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
             $resolvedSonodNumber = (string)($application['sonod_number'] ?? '');
             $resolvedCertType = (string)($application['certificate_type'] ?? $certificateType);
             if ($resolvedSonodNumber === '' || $resolvedCertType === '') throw new \RuntimeException('Certificate is not ready for download (sonod_number has not been issued yet).');
-            $ttl = max(60, (int)getMcpEnvValue('MCP_DOWNLOAD_TTL', '900'));
-            $expiresAt = time() + $ttl;
-            $sig = mcpDownloadSignature($resolvedCertType, $resolvedSonodNumber, $lang, $expiresAt);
-            $url = $resolveMcpBaseUrl() . '/api/mcp/certificate/download?' . http_build_query(['certificate_type'=>$resolvedCertType,'sonod_number'=>$resolvedSonodNumber,'lang'=>$lang,'expires'=>$expiresAt,'sig'=>$sig], '', '&', PHP_QUERY_RFC3986);
-            return ['certificate_type'=>$resolvedCertType,'sonod_number'=>$resolvedSonodNumber,'lang'=>$lang,'expires_at'=>date('c',$expiresAt),'expires_in_seconds'=>$ttl,'download_url'=>$url];
+            $configuredTtl = (int)getMcpEnvValue('MCP_DOWNLOAD_TTL', '900');
+            $ttl = max(60, min(3600, $configuredTtl > 0 ? $configuredTtl : 900));
+            $url = buildSignedCertificateUrl(
+                $resolveMcpBaseUrl(),
+                $resolvedCertType,
+                $resolvedSonodNumber,
+                $lang,
+                $ttl
+            );
+            if ($url === '') throw new RuntimeException('Signed certificate download URL could not be generated.');
+            return [
+                'certificate_type' => $resolvedCertType,
+                'sonod_number' => $resolvedSonodNumber,
+                'lang' => $lang,
+                'expires_in_seconds' => $ttl,
+                'download_url' => $url,
+            ];
         }
 
         case 'bulk_warish_member_import_preview': {

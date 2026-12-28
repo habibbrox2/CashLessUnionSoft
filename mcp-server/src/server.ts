@@ -398,5 +398,106 @@ export function createUnionMcpServer(apiClient: UnionApiClient): McpServer {
     }
   );
 
+  // Local birth registration records (same backend BirthService as frontend)
+  server.tool(
+    'list_birth_records',
+    'Search/list local birth_applications records using the same dataset as the CashLessUnionSoft frontend. Superadmin-only.',
+    {
+      search: z.string().optional().describe('Search registration number, name, parent names, office or address.'),
+      limit: z.number().int().positive().max(100).optional().describe('Page size (default 50, max 100).'),
+      offset: z.number().int().nonnegative().optional().describe('Zero-based result offset.'),
+    },
+    async ({ search, limit, offset }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/births', { query: { search, limit, offset } });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
+  server.tool(
+    'get_birth_record',
+    'Get one local birth registration record by ID. Internal BDRIS verification secrets are excluded. Superadmin-only.',
+    { id: z.number().int().positive().describe('Birth record ID.') },
+    async ({ id }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/births/details', { query: { id } });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
+  server.tool(
+    'get_birth_pdf_download_link',
+    'Generate a short-lived HMAC-signed PDF download URL for one local birth registration record. Present the returned URL as a link. The URL is bound to the record ID and expires in 60–3600 seconds. Superadmin-only.',
+    { id: z.number().int().positive().describe('Birth record ID.') },
+    async ({ id }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/births/pdf-link', { query: { id } });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
+  server.tool(
+    'create_birth_record',
+    'Create a local birth registration record using the same BirthService and validation as the frontend. Show the complete record data and obtain explicit user confirmation before calling. Superadmin-only.',
+    { record: z.record(z.unknown()).describe('Birth record fields. name_bn and birth_date are required.') },
+    async ({ record }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/births/create', { method: 'POST', body: record });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
+  server.tool(
+    'update_birth_record',
+    'Update a local birth registration record using the same BirthService as the frontend. Show the record ID and complete proposed changes and obtain explicit confirmation before calling. Superadmin-only.',
+    {
+      id: z.number().int().positive().describe('Birth record ID.'),
+      record: z.record(z.unknown()).describe('Replacement record fields; name_bn and birth_date are required by the current service.'),
+    },
+    async ({ id, record }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/births/update', {
+          method: 'POST',
+          body: { ...record, id },
+        });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
+  server.tool(
+    'delete_birth_record',
+    'Permanently delete a local birth record. Irreversible: call only after the user explicitly confirms deletion of this exact record. confirmation must equal DELETE. Superadmin-only.',
+    {
+      id: z.number().int().positive().describe('Birth record ID.'),
+      confirmation: z.literal('DELETE').describe('Exact confirmation phrase after user approval.'),
+    },
+    async ({ id, confirmation }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/births/delete', {
+          method: 'POST',
+          body: { id, confirmation },
+        });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
   return server;
 }
