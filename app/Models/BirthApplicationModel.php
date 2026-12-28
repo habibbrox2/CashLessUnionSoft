@@ -124,11 +124,49 @@ public function create(array $data): int
 
 
     // ==============================
-    // READ (Fetch All)
+    // READ (Fetch All / Search)
     // ==============================
     public function getAll(): array {
         $res = $this->mysqli->query("SELECT * FROM birth_applications ORDER BY id DESC");
         return $res ? $res->fetch_all(MYSQLI_ASSOC) : [];
+    }
+
+    /**
+     * Search birth records for MCP/API consumers with bounded pagination.
+     * Only fields needed by the list view are returned.
+     */
+    public function searchBirths(string $search = '', int $limit = 50, int $offset = 0): array {
+        $limit = max(1, min(100, $limit));
+        $offset = max(0, $offset);
+        $term = '%' . $search . '%';
+
+        $sql = "SELECT id, registration_number, name_bn, name_en,
+                       father_name_bn, mother_name_bn, birth_date,
+                       office_name_bn, office_name_en, district_bn,
+                       country_bn, permanent_address_bn
+                FROM birth_applications
+                WHERE (? = '' OR registration_number LIKE ? OR name_bn LIKE ?
+                       OR father_name_bn LIKE ? OR mother_name_bn LIKE ?
+                       OR office_name_bn LIKE ? OR office_name_en LIKE ?
+                       OR permanent_address_bn LIKE ?)
+                ORDER BY id DESC
+                LIMIT ? OFFSET ?";
+        $stmt = $this->mysqli->prepare($sql);
+        if (!$stmt) {
+            throw new RuntimeException('Failed to prepare birth record search.');
+        }
+        $stmt->bind_param(
+            'ssssssssii',
+            $search, $term, $term, $term, $term, $term, $term, $term, $limit, $offset
+        );
+        if (!$stmt->execute()) {
+            $stmt->close();
+            throw new RuntimeException('Failed to search birth records.');
+        }
+        $result = $stmt->get_result();
+        $rows = $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
+        $stmt->close();
+        return $rows;
     }
 
     // ==============================

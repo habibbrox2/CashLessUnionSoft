@@ -75,6 +75,8 @@ class BirthService
                 throw new \Exception('আপডেট ব্যর্থ হয়েছে!');
             }
             return [
+                'status' => 'success',
+                'id' => $id,
                 'alert' => ['type' => 'success', 'message' => '✅ তথ্য সফলভাবে আপডেট হয়েছে।'],
                 'pdf_url' => '/birth/pdf/' . $id
             ];
@@ -84,6 +86,8 @@ class BirthService
                 throw new \Exception('ডাটাবেজে তথ্য সংরক্ষণ ব্যর্থ হয়েছে!');
             }
             return [
+                'status' => 'success',
+                'id' => $newId,
                 'alert' => ['type' => 'success', 'message' => '✅ নতুন তথ্য সফলভাবে সংরক্ষিত হয়েছে।'],
                 'pdf_url' => '/birth/pdf/' . $newId
             ];
@@ -157,9 +161,12 @@ class BirthService
     /**
      * Format birth records for JSON API response
      */
-    public function formatBirthList(): array
+    public function formatBirthList(string $search = '', int $limit = 0, int $offset = 0): array
     {
-        $records = $this->birthModel->getAll();
+        // Preserve the existing frontend behavior: no arguments means the full list.
+        $records = ($search === '' && $limit <= 0 && $offset <= 0)
+            ? $this->birthModel->getAll()
+            : $this->birthModel->searchBirths($search, $limit > 0 ? $limit : 50, $offset);
         return array_map(function($b) {
             return [
                 'id'                   => $b['id'],
@@ -175,6 +182,22 @@ class BirthService
                 'permanent_address_bn' => $b['permanent_address_bn'],
             ];
         }, $records);
+    }
+
+    /**
+     * Return a single birth record without internal verification secrets.
+     */
+    public function getBirthDetails(int $id): ?array
+    {
+        if ($id <= 0) {
+            throw new InvalidArgumentException('A valid birth record ID is required.');
+        }
+        $record = $this->birthModel->getById($id);
+        if (!$record) {
+            return null;
+        }
+        unset($record['verify_key'], $record['verify_link']);
+        return $record;
     }
 
     /**

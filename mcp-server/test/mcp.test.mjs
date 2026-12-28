@@ -260,6 +260,12 @@ test('Remote MCP HTTP server enforces auth and exposes the full tool parity set'
     assert.match(toolsText, /list_applications/);
     assert.match(toolsText, /get_dashboard_stats/);
     assert.match(toolsText, /review_application/);
+    assert.match(toolsText, /list_birth_records/);
+    assert.match(toolsText, /get_birth_record/);
+    assert.match(toolsText, /get_birth_pdf_download_link/);
+    assert.match(toolsText, /create_birth_record/);
+    assert.match(toolsText, /update_birth_record/);
+    assert.match(toolsText, /delete_birth_record/);
   } finally {
     child.kill();
   }

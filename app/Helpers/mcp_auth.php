@@ -379,6 +379,73 @@ if (!function_exists('verifySignedCertificateToken')) {
     }
 }
 
+if (!function_exists('generateSignedBirthPdfToken')) {
+    /**
+     * Generate an HMAC-SHA256 token bound to one local birth record and expiry.
+     */
+    function generateSignedBirthPdfToken(int $birthId, int $expiresAt, ?string $secret = null): string
+    {
+        if ($birthId <= 0 || $expiresAt <= 0) {
+            return '';
+        }
+        $signingKey = getMcpSigningSecret($secret);
+        if ($signingKey === '') {
+            return '';
+        }
+        return hash_hmac('sha256', "birth_pdf|{$birthId}|{$expiresAt}", $signingKey);
+    }
+}
+
+if (!function_exists('verifySignedBirthPdfToken')) {
+    /**
+     * Validate a birth PDF HMAC token and its expiry.
+     */
+    function verifySignedBirthPdfToken(
+        int $birthId,
+        int $expiresAt,
+        string $signature,
+        ?string $secret = null,
+        ?int $now = null
+    ): bool {
+        $currentTime = $now ?? time();
+        if ($birthId <= 0 || $expiresAt < $currentTime || $signature === '') {
+            return false;
+        }
+        $expected = generateSignedBirthPdfToken($birthId, $expiresAt, $secret);
+        return $expected !== '' && hash_equals($expected, $signature);
+    }
+}
+
+if (!function_exists('buildSignedBirthPdfUrl')) {
+    /**
+     * Build a short-lived signed URL for one local birth registration PDF.
+     */
+    function buildSignedBirthPdfUrl(
+        string $baseUrl,
+        int $birthId,
+        int $ttlSeconds = 900,
+        ?string $secret = null,
+        ?int $now = null
+    ): string {
+        if ($birthId <= 0) {
+            return '';
+        }
+        $ttl = max(60, min(3600, $ttlSeconds));
+        $expiresAt = ($now ?? time()) + $ttl;
+        $token = generateSignedBirthPdfToken($birthId, $expiresAt, $secret);
+        if ($token === '') {
+            return '';
+        }
+        $path = '/api/mcp/births/pdf/' . $birthId;
+        return rtrim($baseUrl, '/') . $path . '?' . http_build_query(
+            ['expires' => $expiresAt, 'token' => $token],
+            '',
+            '&',
+            PHP_QUERY_RFC3986
+        );
+    }
+}
+
 if (!function_exists('buildSignedCertificateUrl')) {
     /**
      * Build a signed certificate download URL for MCP clients.

@@ -6,24 +6,14 @@ global $router, $twig, $mysqli;
 
 $authService = new AuthService($mysqli);
 
-$ensureMcpAdmin = static function () use ($authService, $mysqli): array {
-    $authService->checkSessionValidity();
+$ensureMcpAdmin = static function () use ($authService): array {
+    // requireLogin() invokes getCurrentUserId(), enforcing the inactivity timeout.
     $authService->requireLogin();
-    $user = $authService->getSessionUserData();
+    $user = $authService->getUserData(false);
     $uid = (int)($user['user_id'] ?? 0);
-    $roleId = 0;
-    if ($uid > 0) {
-        $stmt = $mysqli->prepare("SELECT role_id FROM users WHERE user_id = ? LIMIT 1");
-        if ($stmt) {
-            $stmt->bind_param('i', $uid);
-            $stmt->execute();
-            $row = $stmt->get_result()->fetch_assoc();
-            $stmt->close();
-            $roleId = (int)($row['role_id'] ?? 0);
-        }
-    }
-    if ($roleId > 2) {
-        renderError(403, "Unauthorized (MCP admin only).");
+    $roleId = (int)($user['role_id'] ?? 0);
+    if ($uid <= 0 || $roleId <= 0 || $roleId > 2) {
+        renderError(403, 'Unauthorized (MCP admin only).');
     }
     return ['user_id' => $uid, 'role_id' => $roleId];
 };

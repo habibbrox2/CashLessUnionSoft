@@ -69,3 +69,12 @@ Core tables: `users`, `roles`, `permissions`, `applications`, `business_meta`, `
 
 - Whether the applications-index migration and MCP OAuth tables have been applied to the production database (pending verification).
 - CI does not yet run DB-backed integration tests (no MySQL service); pending addition.
+
+## Local birth registration MCP integration (2026-12-29)
+
+The local birth registry is stored in `birth_applications` and is managed by `BirthController` through `BirthService` and `BirthApplicationModel`. It is distinct from generic certificate applications and from the external BDRIS CAPTCHA lookup integration. MCP exposes bounded list/search, detail, create, update, and explicitly confirmed delete operations through the same service layer; all `/api/mcp/births/*` endpoints retain superadmin-only MCP authentication. Internal BDRIS verification fields are never returned to MCP clients and are preserved server-side during updates. The existing frontend list endpoint retains its unpaginated behavior.
+
+
+## Signed local birth PDF downloads (2026-12-29)
+
+MCP clients request a birth PDF URL through `get_birth_pdf_download_link` using the superadmin-authenticated `/api/mcp/births/pdf-link` endpoint. The server signs `birth_pdf|{record_id}|{expires}` with the existing MCP signing secret (HMAC-SHA256). The download endpoint verifies the signature and expiry before invoking the existing `BirthService::generateBirthPdf()` implementation. TTL is clamped to 60–3600 seconds; URLs carry no bearer credential and responses are private/no-store. The feature is separate from the generic issued-certificate PDF flow.
