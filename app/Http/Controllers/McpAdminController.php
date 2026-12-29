@@ -38,6 +38,8 @@ $router->get('/admin/mcp/logs', function () use ($twig, $mysqli, $ensureMcpAdmin
         'actor_type' => trim((string)($_GET['actor_type'] ?? '')),
         'ok' => trim((string)($_GET['ok'] ?? '')),
         'q' => trim((string)($_GET['q'] ?? '')),
+        'page' => max(1, (int)($_GET['page'] ?? 1)),
+        'limit' => min(100, max(1, (int)($_GET['limit'] ?? 20))),
     ];
     $where = [];
     $types = '';
@@ -47,20 +49,38 @@ $router->get('/admin/mcp/logs', function () use ($twig, $mysqli, $ensureMcpAdmin
     if ($filters['actor_type'] !== '') { $where[] = 'actor_type = ?'; $types .= 's'; $vals[] = $filters['actor_type']; }
     if ($filters['ok'] !== '' && ($filters['ok'] === '0' || $filters['ok'] === '1')) { $where[] = 'ok = ?'; $types .= 'i'; $vals[] = (int)$filters['ok']; }
     if ($filters['q'] !== '') { $where[] = '(client_id LIKE ? OR actor_id LIKE ? OR method_name LIKE ? OR tool_name LIKE ? OR error_code LIKE ? OR error_class LIKE ?)'; $like = '%' . $filters['q'] . '%'; $types .= 'ssssss'; array_push($vals, $like,$like,$like,$like,$like,$like); }
+    // Pagination: count total first (with same filters)
+    $countSql = "SELECT COUNT(*) as cnt FROM mcp_audit_logs";
+    if ($where) $countSql .= " WHERE " . implode(' AND ', $where);
+    $countStmt = $mysqli->prepare($countSql);
+    $countTotal = 0;
+    if ($countStmt) {
+        if ($types !== '') $countStmt->bind_param($types, ...$vals);
+        $countStmt->execute();
+        $r = $countStmt->get_result()->fetch_assoc();
+        $countTotal = (int)($r['cnt'] ?? 0);
+        $countStmt->close();
+    }
+    $totalPages = max(1, ceil($countTotal / $filters['limit']));
+    $page = min($totalPages, max(1, $filters['page']));
+    $offset = ($page - 1) * $filters['limit'];
+    // Fetch logs with pagination
     $sql = "SELECT id, created_at, event_type, method_name, tool_name, actor_type, actor_id, client_id, ip_address, ok, http_status, duration_ms, error_code, error_class, meta_json FROM mcp_audit_logs";
     if ($where) $sql .= " WHERE " . implode(' AND ', $where);
-    $sql .= " ORDER BY id DESC LIMIT 200";
+    $sql .= " ORDER BY id DESC LIMIT ? OFFSET ?";
+    $pTypes = $types . 'ii';
+    $pVals = array_merge($vals, [$filters['limit'], $offset]);
     $logs = [];
     $stmt = $mysqli->prepare($sql);
     if ($stmt) {
-        if ($types !== '') $stmt->bind_param($types, ...$vals);
+        if ($pTypes !== '') $stmt->bind_param($pTypes, ...$pVals);
         $stmt->execute();
         $logs = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
     }
-    $stats = ['total' => 0, 'ok' => 0, 'failed' => 0];
-    $res = $mysqli->query("SELECT COUNT(*) total, SUM(ok=1) ok_count, SUM(ok=0) fail_count FROM mcp_audit_logs");
-    if ($res) { $r = $res->fetch_assoc(); $res->free(); $stats['total']=(int)($r['total']??0); $stats['ok']=(int)($r['ok_count']??0); $stats['failed']=(int)($r['fail_count']??0); }
+    $stats = ['total' => $countTotal, 'ok' => 0, 'failed' => 0];
+    $res = $mysqli->query("SELECT SUM(ok=1) ok_count, SUM(ok=0) fail_count FROM mcp_audit_logs");
+    if ($res) { $r = $res->fetch_assoc(); $res->free(); $stats['ok']=(int)($r['ok_count']??0); $stats['failed']=(int)($r['fail_count']??0); }
 
     echo $twig->render('admin/mcp_logs.twig', [
         'title' => 'MCP Activity Logs',
@@ -68,5 +88,7 @@ $router->get('/admin/mcp/logs', function () use ($twig, $mysqli, $ensureMcpAdmin
         'logs' => $logs,
         'filters' => $filters,
         'stats' => $stats,
+        'totalPages' => $totalPages,
+        'currentPage' => $page,
     ]);
 });
