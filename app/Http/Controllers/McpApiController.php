@@ -491,10 +491,10 @@ $router->get('/api/mcp/certificates/download/{certificate_type}/{lang}/{sonod_nu
 
     $htmlContent = $twig->render($template, $viewData);
     $suffix = $language === 'english' ? 'en' : 'bn';
-    $mcpAppService->makeCertificatePdf(
-        $htmlContent,
-        ($application['certificate_type'] ?? $certificateType) . '_' . $application['sonod_number'] . '_' . $suffix
-    );
+    $filename = ($application['certificate_type'] ?? $certificateType) . '_' . $application['sonod_number'] . '_' . $suffix;
+    $mcpAppService->makeCertificatePdf($htmlContent, $filename, 'D');
+    // Ensure PDF is sent with correct headers and no further output
+    exit;
 });
 
 // ================================================================
@@ -1527,7 +1527,8 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
                 throw new \RuntimeException('Only pending/draft applications can be updated via MCP draft update.');
             }
             // Limited safe direct update (MCP-only; avoids web-session dependency in ApplicationService::updateApplication).
-            $allowed = ['name_bn','name_en','father_name_bn','father_name_en','mother_name_bn','mother_name_en','nid','birth_id','passport_no','birth_date','gender','occupation','resident','educational_qualification','religion','marital_status','spouse_name_en','spouse_name_bn','applicant_name','applicant_phone'];
+            $allowed = ['name_bn','name_en','father_name_bn','father_name_en','mother_name_bn','mother_name_en','nid','birth_id','passport_no','birth_date','gender','occupation','resident','educational_qualification','religion','marital_status','spouse_name_en','spouse_name_bn','applicant_name','applicant_phone',
+                'present_address_id','permanent_address_id'];
             $set = [];
             $types = '';
             $vals = [];
@@ -1604,6 +1605,32 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
                 'expires_in_seconds' => $ttl,
                 'download_url' => $url,
             ];
+        }
+
+        case 'suggest_union_and_ward_from_village': {
+            $village = trim((string)($args['village'] ?? ''));
+            $postOffice = isset($args['post_office']) ? trim((string)$args['post_office']) : '';
+            $upazila = isset($args['upazila']) ? trim((string)$args['upazila']) : '';
+            $district = isset($args['district']) ? trim((string)$args['district']) : '';
+            $unionName = isset($args['union_name']) ? trim((string)$args['union_name']) : '';
+            $unionCode = isset($args['union_code']) ? trim((string)$args['union_code']) : '';
+            $limit = isset($args['limit']) && is_int($args['limit']) ? (int)$args['limit'] : 10;
+            $limit = max(1, min(20, $limit));
+
+            if ($village === '') {
+                throw new \InvalidArgumentException('village is required.');
+            }
+
+            $suggestions = $mcpAppService->suggestUnionAndWardFromVillage(
+                $village,
+                $postOffice !== '' ? $postOffice : null,
+                $upazila !== '' ? $upazila : null,
+                $district !== '' ? $district : null,
+                $unionName !== '' ? $unionName : null,
+                $unionCode !== '' ? $unionCode : null,
+                $limit
+            );
+            return $suggestions;
         }
 
         case 'bulk_warish_member_import_preview': {

@@ -91,6 +91,7 @@ final class McpRpcHelperTest extends TestCase
             'bulk_warish_member_import_preview',
             'list_business_types',
             'list_ownership_types',
+            'suggest_union_and_ward_from_village',
         ], $toolNames);
 
         $callOk = handleMcpJsonRpcRequest([

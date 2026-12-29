@@ -99,12 +99,9 @@ function getSafeFilename($filename): string
  * Output a completed mPDF document to the browser
  * (inline or download, based on settings).
  */
-function outputPdf(\Mpdf\Mpdf $mpdf, string $filename): void
+function outputPdf(\Mpdf\Mpdf $mpdf, string $filename, string $mode = 'I'): void
 {
-    $settings = function_exists('getSettings') ? getSettings() : [];
-    $pdf_mode = $settings['pdf_output_mode'] ?? 'inline';
-
-    if ($pdf_mode === 'download') {
+    if ($mode === 'download') {
         $mpdf->Output($filename . '.pdf', 'D');
     } else {
         $mpdf->Output($filename . '.pdf', 'I');
@@ -270,7 +267,7 @@ function generatePdf($htmlContent, $Filename = null)
  * @param string $backgroundImage  Optional path to background image
  * @param bool   $showWatermark    Whether to show the default watermark
  */
-function makePdf($htmlContent, $Filename = null, $footerHTML = '', $backgroundImage = '', $showWatermark = true)
+function makePdf($htmlContent, $Filename = null, $footerHTML = '', $backgroundImage = '', $showWatermark = true, string $mode = 'I')
 {
     if (ob_get_length()) ob_end_clean();
     ob_start();
@@ -321,7 +318,7 @@ function makePdf($htmlContent, $Filename = null, $footerHTML = '', $backgroundIm
         $mpdf->WriteHTML($sonodCss . $css . $htmlContent, 0);
 
         ob_end_clean();
-        outputPdf($mpdf, $finalFilename);
+        outputPdf($mpdf, $finalFilename, $mode);
 
     } catch (\Mpdf\MpdfException $e) {
         if (ob_get_length()) ob_end_clean();
