@@ -48,4 +48,25 @@ final class McpControllerCompatibilityTest extends TestCase
         $this->assertStringContainsString('ভারত', $source);
         $this->assertStringContainsString('parent_geo_id is required for geo_order 2 and 3', $source);
     }
+
+    public function testUpdateApplicationDraftSupportsAddressAndWardFields(): void
+    {
+        $source = file_get_contents(__DIR__ . '/../../app/Http/Controllers/McpApiController.php');
+        $rpc = file_get_contents(__DIR__ . '/../../app/Helpers/mcp_rpc.php');
+
+        $this->assertIsString($source);
+        $this->assertIsString($rpc);
+        // Address column allowlist must include ward/union/postoffice fields.
+        $this->assertStringContainsString("'ward_no'", $source);
+        $this->assertStringContainsString("'union_en','union_bn'", $source);
+        $this->assertStringContainsString("'postoffice_en','postoffice_bn'", $source);
+        // Address updates persist through the existing address helper for both prefixes.
+        $this->assertStringContainsString('sonod_address(', $source);
+        $this->assertStringContainsString("['present', 'permanent']", $source);
+        // post_office_* aliases and union_id direct column supported.
+        $this->assertStringContainsString("'post_office_en'=>'postoffice_en'", $source);
+        $this->assertStringContainsString("'union_id'", $source);
+        // Tool definition documents address/ward field names.
+        $this->assertStringContainsString('permanent_ward_no', $rpc);
+    }
 }
