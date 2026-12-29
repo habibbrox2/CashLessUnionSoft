@@ -55,6 +55,9 @@ There is no root `phpunit.xml`; pass `--bootstrap tests/bootstrap.php`.
   messages; certificate download links HMAC-signed and short-lived.
 - Never commit `.env`, tokens, service-account JSON, or personal data.
 - PHP 8.2+ compatibility: no dynamic properties in classes (deprecated).
+- **Never modify `resources/views/pdf/birth/birth_certificate.twig`** — owner
+  directive (2026-12-29): no AI agent may edit this certificate template for
+  any reason; treat it as read-only.
 
 ## Git conventions
 

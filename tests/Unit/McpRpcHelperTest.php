@@ -56,6 +56,7 @@ final class McpRpcHelperTest extends TestCase
             'list_birth_records',
             'get_birth_record',
             'get_birth_pdf_download_link',
+            'get_birth_office_address_options',
             'create_birth_record',
             'update_birth_record',
             'delete_birth_record',

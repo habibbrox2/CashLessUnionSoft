@@ -97,6 +97,19 @@ if (!function_exists('getMcpToolDefinitions')) {
                 ],
             ],
             [
+                'name' => 'get_birth_office_address_options',
+                'description' => 'Fetch birth-form office and address option data from the database: geo_location cascade lists for district/upazila/union registrar offices (geo_order 1/2/3 with parent_geo_id), permanent-address autocomplete suggestions (q, min 2 chars), and the hard-coded country list used by the frontend. Use name_en/name_bn to fill district_office_*, upazila_office_*, union_office_* and country_*/district_* fields. Superadmin-only.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'geo_order' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 3, 'description' => 'Geo level: 1=district, 2=upazila, 3=union. Omit to skip geo lookup. parent_geo_id is required for geo_order 2 and 3.'],
+                        'parent_geo_id' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Parent geo_location id for upazila/union lookup. Required (>0) when geo_order is 2 or 3; use 0 only for geo_order 1 (districts).'],
+                        'q' => ['type' => 'string', 'description' => 'Address search text (min 2 chars) matching permanent_address_bn/en suggestions.'],
+                    ],
+                    'additionalProperties' => false,
+                ],
+            ],
+            [
                 'name' => 'create_birth_record',
                 'description' => 'Create a local birth registration record using the same BirthService and field validation as the frontend. Before calling, show the complete record data to the user and obtain explicit confirmation. Superadmin-only.',
                 'inputSchema' => [

@@ -446,6 +446,24 @@ export function createUnionMcpServer(apiClient: UnionApiClient): McpServer {
   );
 
   server.tool(
+    'get_birth_office_address_options',
+    'Fetch birth-form office/address options from the database: geo_location cascade (district=1, upazila=2, union=3) for registrar-office fields, permanent-address suggestions (q, min 2 chars), and the frontend country list. Superadmin-only.',
+    {
+      geo_order: z.number().int().min(1).max(3).optional().describe('Geo level: 1=district, 2=upazila, 3=union. Omit to skip geo lookup. parent_geo_id is required for geo_order 2 and 3.'),
+      parent_geo_id: z.number().int().nonnegative().optional().describe('Parent geo_location id. Required (>0) for geo_order 2/3; 0 only for geo_order 1.'),
+      q: z.string().optional().describe('Address search text, min 2 chars.'),
+    },
+    async ({ geo_order, parent_geo_id, q }) => {
+      try {
+        const res = await apiClient.request('/api/mcp/births/office-address-options', { query: { geo_order, parent_geo_id, q } });
+        return formatToolResult(res.data ?? res);
+      } catch (err) {
+        return formatToolError(err);
+      }
+    }
+  );
+
+  server.tool(
     'create_birth_record',
     'Create a local birth registration record using the same BirthService and validation as the frontend. Show the complete record data and obtain explicit user confirmation before calling. Superadmin-only.',
     { record: z.record(z.unknown()).describe('Birth record fields. name_bn and birth_date are required.') },

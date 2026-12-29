@@ -11,6 +11,7 @@ global $mysqli, $twig, $router;
 $mcpAppService = new ApplicationService($mysqli);
 $mcpAppManager = $mcpAppService->getAppManager();
 $mcpBirthService = new BirthService($mysqli);
+$mcpGeoService = new GeoService($mysqli);
 
 require_once __DIR__ . '/../../Services/McpOAuthService.php';
 $mcpSigningSecret = getMcpSigningSecret();
@@ -76,6 +77,47 @@ $resolveMcpBaseUrl = function (): string {
     return 'http://localhost';
 };
 
+/**
+ * Birth-form office/address option data, mirroring the frontend sources:
+ * geo_location cascade (district/upazila/union office) via GeoService::getGeoData
+ * and permanent-address autocomplete via BirthApplicationModel::searchAddresses.
+ */
+$birthOfficeAddressOptions = function ($geoOrder, int $parentGeoId, string $query) use ($mcpGeoService, $mcpBirthService): array {
+    $parentGeoId = max(0, $parentGeoId);
+    $geo = [];
+    if ($geoOrder !== null) {
+        if (!(is_int($geoOrder) || (is_string($geoOrder) && preg_match('/^-?\d+$/', trim($geoOrder))))) {
+            throw new \InvalidArgumentException('geo_order must be 1 (district), 2 (upazila) or 3 (union).');
+        }
+        $geoOrder = (int)$geoOrder;
+        if (!in_array($geoOrder, [1, 2, 3], true)) {
+            throw new \InvalidArgumentException('geo_order must be 1 (district), 2 (upazila) or 3 (union).');
+        }
+        if ($geoOrder >= 2 && $parentGeoId <= 0) {
+            throw new \InvalidArgumentException('parent_geo_id is required for geo_order 2 and 3.');
+        }
+        $geo = $mcpGeoService->getGeoData($geoOrder, $parentGeoId);
+    }
+    $query = trim($query);
+    $addresses = [];
+    if (strlen($query) >= 2) {
+        $addresses = $mcpBirthService->getModel()->searchAddresses($query);
+    }
+    return [
+        'geo_order' => $geoOrder,
+        'parent_geo_id' => $parentGeoId,
+        'geo' => $geo,
+        'address_query' => $query,
+        'addresses' => $addresses,
+        'countries' => [
+            ['country_en' => 'Bangladesh', 'country_bn' => 'বাংলাদেশ'],
+            ['country_en' => 'India', 'country_bn' => 'ভারত'],
+            ['country_en' => 'Pakistan', 'country_bn' => 'পাকিস্তান'],
+            ['country_en' => 'Nepal', 'country_bn' => 'নেপাল'],
+        ],
+    ];
+};
+
 // ================================================================
 // 1. MCP HEALTH CHECK
 // ================================================================
@@ -113,6 +155,19 @@ $router->get('/api/mcp/births/details', function () use ($mcpBirthService) {
         respondError('Birth record not found.', 404);
     }
     respondSuccess('Birth record retrieved.', ['record' => $record]);
+});
+
+$router->get('/api/mcp/births/office-address-options', function () use ($birthOfficeAddressOptions) {
+    requireMcpAuth(null, true);
+    $geoOrder = isset($_GET['geo_order']) && $_GET['geo_order'] !== '' ? $_GET['geo_order'] : null;
+    $parentGeoId = (int)($_GET['parent_geo_id'] ?? 0);
+    $query = trim((string)($_GET['q'] ?? ''));
+    try {
+        $data = $birthOfficeAddressOptions($geoOrder, $parentGeoId, $query);
+    } catch (\InvalidArgumentException $e) {
+        respondError($e->getMessage(), 422);
+    }
+    respondSuccess('Birth office and address options retrieved.', $data);
 });
 
 $router->get('/api/mcp/births/pdf-link', function () use ($mcpBirthService, $resolveMcpBaseUrl) {
@@ -833,7 +888,7 @@ $router->get('/api/mcp/applications/search', function () use ($mcpAppManager) {
 // ================================================================
 // 7. PURE PHP STATELESS MCP ENDPOINT (/mcp) FOR SHARED HOSTING
 // ================================================================
-$mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService, $mcpAppManager, $mcpBirthService, $resolveMcpBaseUrl, $mcpListUnions, $mcpResolveUnionFromAddress, $normalizeWarishMembersForSubmit, $mysqli, $normalizeMcpUnionRow): array {
+$mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService, $mcpAppManager, $mcpBirthService, $birthOfficeAddressOptions, $resolveMcpBaseUrl, $mcpListUnions, $mcpResolveUnionFromAddress, $normalizeWarishMembersForSubmit, $mysqli, $normalizeMcpUnionRow): array {
     switch ($toolName) {
         case 'mcp_health_status':
             $dbOk = false;
@@ -920,6 +975,13 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
                 'expires_in' => $ttl,
                 'download_url' => $url,
             ];
+        }
+
+        case 'get_birth_office_address_options': {
+            $geoOrder = isset($args['geo_order']) && $args['geo_order'] !== '' && $args['geo_order'] !== null ? $args['geo_order'] : null;
+            $parentGeoId = (int)($args['parent_geo_id'] ?? 0);
+            $query = trim((string)($args['q'] ?? ''));
+            return $birthOfficeAddressOptions($geoOrder, $parentGeoId, $query);
         }
 
         case 'create_birth_record': {
