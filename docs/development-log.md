@@ -73,3 +73,10 @@ Append concise entries for substantial work. Keep this file factual and do not i
 - Added `McpControllerCompatibilityTest` to guard both integration contracts.
 - Validation: PHP lint passed for both controllers and new test; focused PHPUnit passed (11 tests, 88 assertions); `git diff --check` passed.
 - Local worktree only. No production server edits, database changes, commit, push, merge, or deploy performed.
+
+## 2026-12-29 — Birth Form Office/Address MCP Options (ALIF-HOME)
+
+- Added superadmin-only `GET /api/mcp/births/office-address-options` plus RPC/Node tool `get_birth_office_address_options`, mirroring the frontend birth form (`form.twig`) data sources: `geo_location` cascade via `GeoService::getGeoData()` (geo_order 1=district, 2=upazila, 3=union; `parent_geo_id`, 0 = districts) for `district_office_*`/`upazila_office_*`/`union_office_*` and place-of-birth district names, permanent-address autocomplete via `BirthApplicationModel::searchAddresses()` (`q`, min 2 chars), and the frontend hard-coded country list (EN/BN pairs).
+- `office_name_en`/`office_name_bn` remain caller-supplied record fields (as in the form, where they are text inputs / BDRIS-prefilled); this route supplies the exact DB `name_en`/`name_bn` strings to fill the office cascade fields.
+- Owner directive recorded in `AGENTS.md`: `resources/views/pdf/birth/birth_certificate.twig` must never be modified by any AI agent. This change does not touch that file.
+- Validation: PHP lint clean; full PHPUnit 59 tests / 157 assertions passed (16 DB-dependent skipped); Node MCP build + 6/6 tests passed. No DB migration or schema change. Review follow-ups applied: trim-only `q` (no HTML escaping, frontend parity), strict numeric `geo_order` validation, and `parent_geo_id` required (>0) for geo_order 2/3.

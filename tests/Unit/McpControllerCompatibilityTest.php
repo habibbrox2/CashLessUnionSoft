@@ -33,4 +33,19 @@ final class McpControllerCompatibilityTest extends TestCase
         $this->assertStringContainsString('function buildSignedCertificateUrl(', $helper);
         $this->assertStringContainsString('function verifySignedCertificateToken(', $helper);
     }
+
+    public function testBirthOfficeAddressOptionsRouteUsesFrontendGeoAndAddressSources(): void
+    {
+        $source = file_get_contents(__DIR__ . '/../../app/Http/Controllers/McpApiController.php');
+
+        $this->assertIsString($source);
+        $this->assertStringContainsString("'/api/mcp/births/office-address-options'", $source);
+        $this->assertStringContainsString("case 'get_birth_office_address_options'", $source);
+        $this->assertStringContainsString('new GeoService($mysqli)', $source);
+        $this->assertStringContainsString('->getGeoData(', $source);
+        $this->assertStringContainsString('->searchAddresses(', $source);
+        $this->assertStringContainsString('বাংলাদেশ', $source);
+        $this->assertStringContainsString('ভারত', $source);
+        $this->assertStringContainsString('parent_geo_id is required for geo_order 2 and 3', $source);
+    }
 }
