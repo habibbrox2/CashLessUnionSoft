@@ -7,7 +7,7 @@ final class McpFeeInfoSchemaTest extends TestCase
     public function testGetFeeInfoSelectsOnlyColumnsPresentInFeeManageSchema(): void
     {
         $root = dirname(__DIR__, 2);
-        $schemaSql = file_get_contents($root . '/database/tdhuedhn_lgdhaka.sql');
+        $schemaSql = file_get_contents(__DIR__ . '/../fixtures/fee_manage_schema.sql');
         $controller = file_get_contents($root . '/app/Http/Controllers/McpApiController.php');
 
         self::assertIsString($schemaSql);
@@ -20,7 +20,7 @@ final class McpFeeInfoSchemaTest extends TestCase
                 $schemaSql,
                 $tableMatch
             ),
-            'The committed database dump must define fee_manage.'
+            'The fee_manage schema fixture must define fee_manage.'
         );
 
         preg_match_all('/^\s*`([^`]+)`/m', $tableMatch[1], $columnMatches);
