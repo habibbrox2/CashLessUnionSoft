@@ -194,6 +194,7 @@ Lockfile
 # Database backups
 *.sql
 !database_schema_email.sql
+!tests/fixtures/fee_manage_schema.sql
 
 # ============================================
 # Local Cache & Tool Directories
