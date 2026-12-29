@@ -657,6 +657,24 @@ if (!function_exists('getMcpToolDefinitions')) {
                 'description' => 'List business ownership types for trade license applications.',
                 'inputSchema' => ['type'=>'object','properties'=>(object)[]]
             ],
+            [
+                'name' => 'suggest_union_and_ward_from_village',
+                'description' => 'Suggest the most likely Union Parishad and Ward number from a village name, using historical address records and certificate applications. Prioritizes exact village matches; falls back to district/upazila when no village match is found. Returns ranked suggestions with confidence scores and evidence counts.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'village' => ['type' => 'string', 'description' => 'Village name (Bangla or English). Required.'],
+                        'post_office' => ['type' => 'string', 'description' => 'Post office name (Bangla or English). Optional.'],
+                        'upazila' => ['type' => 'string', 'description' => 'Upazila name (Bangla or English). Optional.'],
+                        'district' => ['type' => 'string', 'description' => 'District name (Bangla or English). Optional.'],
+                        'union_name' => ['type' => 'string', 'description' => 'Union name (Bangla or English) to filter results. Optional.'],
+                        'union_code' => ['type' => 'string', 'description' => 'Union code to filter results. Optional.'],
+                        'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'description' => 'Maximum number of suggestions (default 10).'],
+                    ],
+                    'required' => ['village'],
+                    'additionalProperties' => false,
+                ],
+            ],
         ];
     }
 }
