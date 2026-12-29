@@ -557,7 +557,7 @@ class ApplicationService
     /**
      * Calculate confidence score based on evidence count and match type.
      */
-    private function calculateConfidence(int $evidenceCount, int totalApplications, string $matchType): float {
+    private function calculateConfidence(int $evidenceCount, int $totalApplications, string $matchType): float {
         if ($evidenceCount <= 0) return 0.1;
 
         // Base confidence from evidence ratio
