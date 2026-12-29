@@ -69,5 +69,40 @@
       </div>
     </div>
   </div>
+
+  {% if totalPages > 1 %}
+  <div class="card shadow-sm mt-3">
+    <div class="card-body small text-muted">
+      <nav aria-label="Page navigation">
+        <ul class="pagination pagination-sm justify-content-center">
+          {% set prevPage = currentPage > 1 ? currentPage - 1 : 1 %}
+          {% set nextPage = currentPage < totalPages ? currentPage + 1 : totalPages %}
+          {% if currentPage > 1 %}
+            <li class="page-item"><a class="page-link" href="?page={{ prevPage }}{% if filters.event_type %}&event_type={{ filters.event_type }}{% endif %}{% if filters.tool_name %}&tool_name={{ filters.tool_name }}{% endif %}{% if filters.actor_type %}&actor_type={{ filters.actor_type }}{% endif %}{% if filters.ok %}&ok={{ filters.ok }}{% endif %}{% if filters.q %}&q={{ filters.q }}{% endif %}" aria-label="Previous">Previous</a></li>
+          {% endif %}
+          {% set pageRange = [] %}
+          {% set startPage = max(1, currentPage - 2) %}
+          {% set endPage = min(totalPages, currentPage + 2) %}
+          {% for p in range(startPage, endPage + 1) %}
+            {% set pageRange = pageRange | merge([p]) %}
+          {% endfor %}
+          {% for p in pageRange %}
+            {% if p == currentPage %}
+              <li class="page-item active"><a class="page-link" href="?page={{ p }}{% if filters.event_type %}&event_type={{ filters.event_type }}{% endif %}{% if filters.tool_name %}&tool_name={{ filters.tool_name }}{% endif %}{% if filters.actor_type %}&actor_type={{ filters.actor_type }}{% endif %}{% if filters.ok %}&ok={{ filters.ok }}{% endif %}{% if filters.q %}&q={{ filters.q }}{% endif %}">{{ p }}</a></li>
+            {% else %}
+              <li class="page-item"><a class="page-link" href="?page={{ p }}{% if filters.event_type %}&event_type={{ filters.event_type }}{% endif %}{% if filters.tool_name %}&tool_name={{ filters.tool_name }}{% endif %}{% if filters.actor_type %}&actor_type={{ filters.actor_type }}{% endif %}{% if filters.ok %}&ok={{ filters.ok }}{% endif %}{% if filters.q %}&q={{ filters.q }}{% endif %}">{{ p }}</a></li>
+            {% endif %}
+          {% endfor %}
+          {% if currentPage < totalPages %}
+            <li class="page-item"><a class="page-link" href="?page={{ nextPage }}{% if filters.event_type %}&event_type={{ filters.event_type }}{% endif %}{% if filters.tool_name %}&tool_name={{ filters.tool_name }}{% endif %}{% if filters.actor_type %}&actor_type={{ filters.actor_type }}{% endif %}{% if filters.ok %}&ok={{ filters.ok }}{% endif %}{% if filters.q %}&q={{ filters.q }}{% endif %}" aria-label="Next">Next</a></li>
+          {% endif %}
+        </ul>
+      </nav>
+      <div class="text-center mt-2">
+        Showing {{ (currentPage - 1) * filters.limit + 1 }}-{{ min(currentPage * filters.limit, stats.total) }} of {{ stats.total }} entries
+      </div>
+    </div>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}
