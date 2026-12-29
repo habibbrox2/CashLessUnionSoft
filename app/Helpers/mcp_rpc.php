@@ -629,8 +629,8 @@ if (!function_exists('getMcpToolDefinitions')) {
             ],
             [
                 'name' => 'update_application_draft',
-                'description' => 'Update an existing application (MCP admin path). Intended for pending/draft corrections. IMPORTANT: summarize changes and confirm before calling.',
-                'inputSchema' => ['type'=>'object','properties'=>['application_id'=>['type'=>'string'],'certificate_type'=>['type'=>'string'],'fields'=>['type'=>'object']],'required'=>['application_id','fields']]
+                'description' => 'Update an existing pending/draft application (MCP admin path). Supports direct application fields (name_bn, name_en, father_name_*, mother_name_*, nid, birth_id, passport_no, birth_date, gender, occupation, resident, educational_qualification, religion, marital_status, spouse_name_*, applicant_name, applicant_phone, present_address_id, permanent_address_id, union_id) and address/ward fields via present_*/permanent_* prefixes (village_en/bn, rbs_en/bn, holding_no, ward_no, district_en/bn, upazila_en/bn, union_en/bn, postoffice_en/bn; post_office_* aliases accepted). Address fields merge into the linked address row (created or copied if missing/shared). Values must be scalar; address IDs must reference existing rows of matching type not shared with other applications. Unknown fields are returned in ignored_fields. IMPORTANT: summarize changes and confirm before calling.',
+                'inputSchema' => ['type'=>'object','properties'=>['application_id'=>['type'=>'string'],'certificate_type'=>['type'=>'string'],'fields'=>['type'=>'object','description'=>'Map of field_name to scalar new value. Address fields use present_/permanent_ prefixes, e.g. permanent_ward_no, permanent_union_bn, permanent_union_en, permanent_village_bn, permanent_postoffice_bn.']],'required'=>['application_id','fields']]
             ],
             [
                 'name' => 'set_sonod_number',

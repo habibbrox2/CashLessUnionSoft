@@ -1520,44 +1520,172 @@ $mcpToolExecutor = function (string $toolName, array $args) use ($mcpAppService,
             $applicationId = sanitize_input((string)($args['application_id'] ?? ''));
             $fields = is_array($args['fields'] ?? null) ? $args['fields'] : [];
             if ($applicationId === '' || empty($fields)) throw new \InvalidArgumentException('application_id and fields are required.');
-            $application = $mcpAppService->getApplicationById($applicationId);
-            if (!$application) throw new \RuntimeException('Application not found.');
-            $status = strtolower((string)($application['status'] ?? ''));
-            if (in_array($status, ['approved','rejected'], true)) {
-                throw new \RuntimeException('Only pending/draft applications can be updated via MCP draft update.');
-            }
-            // Limited safe direct update (MCP-only; avoids web-session dependency in ApplicationService::updateApplication).
+
+            // Direct applications columns that are safe to update via MCP.
             $allowed = ['name_bn','name_en','father_name_bn','father_name_en','mother_name_bn','mother_name_en','nid','birth_id','passport_no','birth_date','gender','occupation','resident','educational_qualification','religion','marital_status','spouse_name_en','spouse_name_bn','applicant_name','applicant_phone',
-                'present_address_id','permanent_address_id'];
-            $set = [];
-            $types = '';
-            $vals = [];
-            foreach ($allowed as $k) {
-                if (!array_key_exists($k, $fields)) continue;
-                $v = sanitize_input((string)$fields[$k]);
-                if ($k === 'resident') {
-                    $rv = strtolower(trim($v));
-                    $v = ['permanent'=>'permanent','temporary'=>'temporary','স্থায়ী'=>'permanent','স্থায়ী'=>'permanent','অস্থায়ী'=>'temporary','অস্থায়ী'=>'temporary',''=>'permanent'][$rv] ?? 'permanent';
-                }
-                if ($k === 'marital_status') {
-                    $mv = strtolower(trim($v));
-                    $v = ['single'=>'Single','unmarried'=>'Single','অবিবাহিত'=>'Single','married'=>'Married','বিবাহিত'=>'Married','divorced'=>'Divorced','তালাকপ্রাপ্ত'=>'Divorced','widowed'=>'Widowed','বিধবা'=>'Widowed','বিপত্নীক'=>'Widowed','other'=>'Other','অন্যান্য'=>'Other',''=>'Single'][$mv] ?? 'Other';
-                }
-                $set[] = "$k = ?";
-                $types .= 's';
-                $vals[] = $v;
+                'present_address_id','permanent_address_id','union_id'];
+            $intFields = ['present_address_id','permanent_address_id','union_id'];
+            // Address table columns, addressable with present_/permanent_ prefixes.
+            $addressColumns = ['village_en','village_bn','rbs_en','rbs_bn','holding_no','ward_no','district_en','district_bn','upazila_en','upazila_bn','union_en','union_bn','postoffice_en','postoffice_bn'];
+            $addressAliases = ['post_office_en'=>'postoffice_en','post_office_bn'=>'postoffice_bn'];
+
+            $collected = McpDraftUpdateHelper::collectUpdates($fields, $allowed, $intFields, $addressColumns, $addressAliases);
+            $directUpdates = $collected['direct'];
+            $addressUpdates = $collected['address'];
+            $recognized = $collected['recognized'];
+            $ignored = $collected['ignored'];
+            if (empty($directUpdates) && empty($addressUpdates['present']) && empty($addressUpdates['permanent'])) {
+                throw new \InvalidArgumentException('No supported fields provided for update.');
             }
-            if (empty($set)) throw new \InvalidArgumentException('No supported fields provided for update.');
-            $sql = "UPDATE applications SET " . implode(', ', $set) . ", edit_date = NOW() WHERE application_id = ? LIMIT 1";
-            $types .= 's';
-            $vals[] = $applicationId;
-            $stmt = $mysqli->prepare($sql);
-            if (!$stmt) throw new RuntimeException('Failed to prepare update.');
-            $stmt->bind_param($types, ...$vals);
-            $stmt->execute();
-            $affected = $stmt->affected_rows;
-            $stmt->close();
-            return ['status'=>'success','application_id'=>$applicationId,'updated_fields'=>count($set),'affected_rows'=>$affected];
+
+            $fetchAddressRow = static function (int $addressId) use ($mysqli): ?array {
+                $addrStmt = $mysqli->prepare("SELECT type, village_en, village_bn, rbs_en, rbs_bn, holding_no, ward_no, district_en, district_bn, upazila_en, upazila_bn, union_en, union_bn, postoffice_en, postoffice_bn FROM address WHERE id = ? LIMIT 1");
+                if (!$addrStmt) throw new \RuntimeException('Failed to prepare address lookup.');
+                $addrStmt->bind_param('i', $addressId);
+                $addrStmt->execute();
+                $row = $addrStmt->get_result()->fetch_assoc();
+                $addrStmt->close();
+                return $row ?: null;
+            };
+            $isAddressSharedWithOtherApplication = static function (int $addressId, string $applicationId) use ($mysqli): bool {
+                $sharedStmt = $mysqli->prepare("SELECT 1 FROM applications WHERE application_id <> ? AND (present_address_id = ? OR permanent_address_id = ?) LIMIT 1");
+                if (!$sharedStmt) throw new \RuntimeException('Failed to prepare address ownership check.');
+                $sharedStmt->bind_param('sii', $applicationId, $addressId, $addressId);
+                $sharedStmt->execute();
+                $shared = $sharedStmt->get_result()->fetch_assoc() !== null;
+                $sharedStmt->close();
+                return $shared;
+            };
+
+            $addressUpdated = [];
+            $mysqli->begin_transaction();
+            try {
+                // Lock and re-check status inside the transaction to prevent racing a web approval.
+                $lockStmt = $mysqli->prepare("SELECT status FROM applications WHERE application_id = ? FOR UPDATE");
+                if (!$lockStmt) throw new \RuntimeException('Failed to prepare application lock.');
+                $lockStmt->bind_param('s', $applicationId);
+                $lockStmt->execute();
+                $lockRow = $lockStmt->get_result()->fetch_assoc();
+                $lockStmt->close();
+                if (!$lockRow) throw new \RuntimeException('Application not found.');
+                $status = strtolower((string)($lockRow['status'] ?? ''));
+                if (in_array($status, ['approved','rejected'], true)) {
+                    throw new \RuntimeException('Only pending/draft applications can be updated via MCP draft update.');
+                }
+
+                $application = $mcpAppService->getApplicationById($applicationId);
+                if (!$application) throw new \RuntimeException('Application not found.');
+                $currentAddressIds = [
+                    'present' => (int)($application['present_address_id'] ?? 0),
+                    'permanent' => (int)($application['permanent_address_id'] ?? 0),
+                ];
+
+                foreach (['present', 'permanent'] as $prefix) {
+                    if (empty($addressUpdates[$prefix])) continue;
+                    $addressIdKey = $prefix . '_address_id';
+                    $otherKey = ($prefix === 'present' ? 'permanent' : 'present') . '_address_id';
+                    $explicitAddressId = array_key_exists($addressIdKey, $fields);
+                    $currentId = $currentAddressIds[$prefix];
+                    $requestedId = $explicitAddressId ? (int)$directUpdates[$addressIdKey] : $currentId;
+                    $otherId = array_key_exists($otherKey, $directUpdates)
+                        ? (int)$directUpdates[$otherKey]
+                        : $currentAddressIds[$prefix === 'present' ? 'permanent' : 'present'];
+
+                    $existingRow = $requestedId > 0 ? $fetchAddressRow($requestedId) : null;
+                    $shared = ($requestedId > 0 && $existingRow !== null)
+                        ? $isAddressSharedWithOtherApplication($requestedId, $applicationId)
+                        : false;
+                    $plan = McpDraftUpdateHelper::planAddressSave(
+                        $prefix,
+                        $explicitAddressId,
+                        $requestedId,
+                        $currentId,
+                        $otherId,
+                        $existingRow,
+                        $shared
+                    );
+
+                    // Merge with the existing address row so partial updates preserve untouched columns.
+                    $merged = McpDraftUpdateHelper::mergeAddressRow($addressColumns, $existingRow ?? [], $addressUpdates[$prefix]);
+                    $savedId = sonod_address(
+                        $prefix,
+                        $merged['village_en'], $merged['village_bn'],
+                        $merged['rbs_en'], $merged['rbs_bn'],
+                        $merged['holding_no'], $merged['ward_no'],
+                        $merged['district_en'], $merged['district_bn'],
+                        $merged['upazila_en'], $merged['upazila_bn'],
+                        $merged['union_en'], $merged['union_bn'],
+                        $merged['postoffice_en'], $merged['postoffice_bn'],
+                        $plan['mode'] === 'update' ? (int)$plan['address_id'] : null
+                    );
+                    if (!$savedId) {
+                        throw new \RuntimeException('Failed to update ' . $prefix . ' address.');
+                    }
+                    if ($plan['mode'] !== 'update') {
+                        $directUpdates[$addressIdKey] = (int)$savedId;
+                    }
+                    $addressUpdated[$prefix] = ['address_id' => (int)$savedId, 'fields' => array_keys($addressUpdates[$prefix])];
+                }
+
+                // Direct-only address ID re-links must also point at an existing row of the right type
+                // that is not owned by another application and not shared between present/permanent.
+                foreach (['present', 'permanent'] as $prefix) {
+                    $addressIdKey = $prefix . '_address_id';
+                    if (!array_key_exists($addressIdKey, $directUpdates) || !empty($addressUpdates[$prefix])) continue;
+                    $addressId = (int)$directUpdates[$addressIdKey];
+                    $currentId = $currentAddressIds[$prefix];
+                    $existingRow = $fetchAddressRow($addressId);
+                    if ($existingRow === null) {
+                        throw new \RuntimeException('Address not found for ' . $addressIdKey . '=' . $addressId . '.');
+                    }
+                    $rowType = (string)($existingRow['type'] ?? '');
+                    if ($rowType !== $prefix) {
+                        throw new \RuntimeException($addressIdKey . ' refers to an address row of type "' . $rowType . '", expected "' . $prefix . '".');
+                    }
+                    $otherKey = ($prefix === 'present' ? 'permanent' : 'present') . '_address_id';
+                    $otherId = array_key_exists($otherKey, $directUpdates)
+                        ? (int)$directUpdates[$otherKey]
+                        : $currentAddressIds[$prefix === 'present' ? 'permanent' : 'present'];
+                    if ($addressId === $otherId) {
+                        throw new \RuntimeException('present_address_id and permanent_address_id must reference different address rows.');
+                    }
+                    if ($addressId !== $currentId && $isAddressSharedWithOtherApplication($addressId, $applicationId)) {
+                        throw new \RuntimeException($addressIdKey . ' is already linked to another application.');
+                    }
+                }
+
+                if (empty($directUpdates) && empty($addressUpdated)) {
+                    throw new \InvalidArgumentException('No supported fields provided for update.');
+                }
+
+                $applicationUpdate = McpDraftUpdateHelper::buildApplicationUpdate($directUpdates, $applicationId);
+                $stmt = $mysqli->prepare($applicationUpdate['sql']);
+                if (!$stmt) throw new \RuntimeException('Failed to prepare update.');
+                $stmt->bind_param($applicationUpdate['types'], ...$applicationUpdate['vals']);
+                if (!$stmt->execute()) {
+                    $error = $stmt->error;
+                    $stmt->close();
+                    throw new \RuntimeException('Failed to update application: ' . $error);
+                }
+                $affected = $stmt->affected_rows;
+                $stmt->close();
+                $mysqli->commit();
+            } catch (\Throwable $e) {
+                $mysqli->rollback();
+                throw $e;
+            }
+
+            $response = [
+                'status' => 'success',
+                'application_id' => $applicationId,
+                'updated_fields' => count($recognized),
+                'affected_rows' => $affected,
+                'address_updated' => $addressUpdated,
+            ];
+            if (!empty($ignored)) {
+                $response['ignored_fields'] = $ignored;
+            }
+            return $response;
         }
 
         case 'set_sonod_number': {
