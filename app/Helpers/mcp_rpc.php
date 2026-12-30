@@ -147,6 +147,8 @@ if (!function_exists('getMcpToolDefinitions')) {
                                 'district_en' => ['type' => 'string'],
                                 'permanent_address_bn' => ['type' => 'string'],
                                 'permanent_address_en' => ['type' => 'string'],
+                                'verify_key' => ['type' => 'string', 'description' => 'QR verification key (optional)'],
+                                'verify_link' => ['type' => 'string', 'description' => 'QR verify link (optional)'],
                             ],
                             'required' => ['name_bn', 'birth_date'],
                             'additionalProperties' => false,
