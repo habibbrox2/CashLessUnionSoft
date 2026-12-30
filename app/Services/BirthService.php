@@ -55,6 +55,26 @@ class BirthService
             $data[$f] = sanitize_input($postData[$f] ?? '');
         }
 
+        // ── Office Name Parsing (optional server-side consistency) ────────
+        // Format expected: "ZONE 7, DHAKA SOUTH CITY CORPORATION"
+        $officeName = $data['office_name_en'] ?? '';
+        if (!empty($officeName)) {
+            $parts = explode(',', $officeName, 2);
+            $zonePart = trim($parts[0] ?? '');
+            $namePart = trim($parts[1] ?? '');
+
+            // Extract Union/Zone from first part (e.g., "ZONE 7")
+            if (preg_match('/^[A-Z]+\s*(\d+)/i', $zonePart, $m)) {
+                $data['union_office_en'] = $m[1];
+            }
+            // District = first word of name part (e.g., "DHAKA")
+            $nameWords = explode(' ', $namePart);
+            $data['district_office_en'] = $nameWords[0] ?? '';
+            // Upazila = rest of name part
+            $data['upazila_office_en'] = strlen($namePart) > strlen($nameWords[0])
+                ? implode(' ', array_slice($nameWords, 1)) : '';
+        }
+
         if (empty($data['name_bn']) || empty($data['birth_date'])) {
             throw new \Exception('নাম ও জন্মতারিখ প্রদান বাধ্যতামূলক।');
         }
@@ -63,6 +83,16 @@ class BirthService
         $data['birth_date']           = normalizeDateToMysql($data['birth_date']);
         $data['date_of_registration'] = normalizeDateToMysql($data['date_of_registration']);
         $data['date_of_issuance']     = normalizeDateToMysql($data['date_of_issuance']);
+
+        // ── Fallback logic for MCP create/update ──────────────────────────
+        // If Date of Issuance is empty, use Date of Registration for both.
+        // If Date of Registration is empty, use Date of Issuance for both.
+        if (empty($data['date_of_issuance']) && !empty($data['date_of_registration'])) {
+            $data['date_of_issuance'] = $data['date_of_registration'];
+        }
+        if (empty($data['date_of_registration']) && !empty($data['date_of_issuance'])) {
+            $data['date_of_registration'] = $data['date_of_issuance'];
+        }
 
         // Generate date words
         $dateWords = dateToWords($data['birth_date']);
