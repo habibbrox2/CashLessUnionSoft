@@ -21,34 +21,35 @@
     </div>
     <div class="card-body">
         <form id="frm" autocomplete="on">
-            <input type="hidden" id="local_csrf" name="local_csrf" value="">
-            <input type="hidden" id="server_token" name="server_token" value="">
-            <input type="hidden" id="captcha_de_text" name="captcha_de_text" value="">
+            <input type="hidden" id="csrf_token" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" id="altcha_token" name="altcha" value="">
+            <input type="hidden" id="altcha_challenge" name="altcha_challenge" value="">
 
             <div class="row g-3">
 
-                <!-- UBRN -->
+                <!-- UDRN -->
                 <div class="col-md-6">
                     <label for="ubrn" class="form-label">মৃত্য নিবন্ধন নম্বর <span class="text-danger">*</span></label>
                     <input id="ubrn" name="ubrn" type="text" class="form-control" placeholder="20002611471127204" required>
                 </div>
 
-                <!-- death Date -->
+                <!-- Death Date -->
                 <div class="col-md-6">
                     <label for="deathdate" class="form-label">মৃত্য তারিখ <span class="text-danger">*</span></label>
                     <input id="deathdate" name="deathdate" type="text" class="form-control datepicker" placeholder="DD-MM-YYYY" required>
                 </div>
 
-                <!-- Captcha -->
+                <!-- ALTCHA (manual input) -->
                 <div class="col-md-6">
-                    <label class="form-label">Captcha <span class="text-danger">*</span></label>
-                    <div class="d-flex align-items-center gap-2 mb-2" id="captchaBlock">
-                        <img src="" alt="captcha" class="border rounded p-1" id="captchaImg">
-                        <button id="refreshBtn" type="button" class="btn btn-outline-secondary btn-sm" title="Refresh Captcha">
+                    <label class="form-label">ALTCHA টোকেন <span class="text-danger">*</span></label>
+                    <div id="altchaBlock" class="mb-2 small text-muted" style="font-size:0.85rem; word-break:break-all;"></div>
+                    <div class="input-group">
+                        <input id="altchaInput" name="altcha_token" type="text" class="form-control" placeholder="সালভ করা ALTCHA টোকেন এখানে পেস্ট করুন" required>
+                        <button id="refreshBtn" type="button" class="btn btn-outline-secondary" title="Refresh Challenge">
                             <i class="bi bi-arrow-clockwise"></i>
                         </button>
                     </div>
-                    <input id="captchaInput" name="captcha" type="text" class="form-control" placeholder="Type text from image" required>
+                    <div class="form-text mt-1">BDRIS পোর্টাল থেকে ALTCHA চ্যালেঞ্জ সলভ করে টোকেনটি এখানে পেস্ট করুন।</div>
                 </div>
 
                 <!-- Verify Button -->
@@ -63,6 +64,11 @@
 
         <!-- Status -->
         <div id="alertBox" class="mt-3 text-info"></div>
+
+        <!-- BDRIS verification PDF viewer -->
+        <div id="bdrisPdfContainer" class="mt-4 border rounded p-2 bg-light" style="display:none;">
+            <h6 class="mb-2">যাচাই করা পিডিএফ</h6>
+        </div>
     </div>
 </div>
 
@@ -439,20 +445,20 @@
 <script>
 (async function(){
   const frm = document.getElementById('frm');
-  const birthForm = document.getElementById('birthForm');
-  const captchaImg = document.querySelector('#captchaBlock img');
+  const registrationForm = document.getElementById('deathForm');
+  const altchaBlock = document.getElementById('altchaBlock');
+  const altchaInput = document.getElementById('altchaInput');
+  const altchaTokenField = document.getElementById('altcha_token');
+  const altchaChallengeField = document.getElementById('altcha_challenge');
   const ub = document.getElementById('ubrn');
-  const bd = document.getElementById('birthdate');
-  const capIn = document.getElementById('captchaInput');
+  const bd = document.getElementById('deathdate');
   const verifyBtn = document.getElementById('verifyBtn');
   const refreshBtn = document.getElementById('refreshBtn');
-  const serverTokenField = document.getElementById('server_token');
-  const captchaDeField = document.getElementById('captcha_de_text');
   const alertBox = document.getElementById('alertBox');
 
   // ===================== Helpers =====================
   function getLocalCsrf() {
-    const el = document.getElementById('local_csrf');
+    const el = document.getElementById('csrf_token');
     return el ? el.value : '';
   }
 
@@ -471,68 +477,74 @@
     if(alertBox) alertBox.innerHTML = '';
   }
 
-  // ===================== CAPTCHA INIT =====================
-  async function initCaptcha() {
-    try {
-      const res = await fetch('/birth/bdris/init');
-      const j = await res.json();
-      if (!j.ok) return showAlert('⚠️ Captcha লোড করা যায়নি।');
+  let currentChallenge = null;
 
-      serverTokenField.value = j.token || '';
-      captchaDeField.value = j.captcha_de_text || '';
-      if(captchaImg) captchaImg.src = j.captcha_data_uri || '';
-      if(!ub.value) ub.value = '';
-      if(!bd.value) bd.value = '';
-      capIn.value = '';
-      clearAlert();
+  // ===================== ALTCHA INIT =====================
+  async function initCaptcha(preserveAlert = false) {
+    try {
+      const res = await fetch('/death/bdris/init');
+      const j = await res.json();
+      if (!j.ok) return showAlert('⚠️ ALTCHA চ্যালেঞ্জ লোড করা যায়নি।');
+
+      currentChallenge = j.challenge || null;
+      if (currentChallenge && altchaBlock) {
+        const {algorithm, challenge, salt, signature, maxnumber} = currentChallenge;
+        altchaBlock.innerHTML = `
+          <div><strong>Algorithm:</strong> ${escapeHtml(algorithm)}</div>
+          <div><strong>Challenge:</strong> <span class="font-monospace" style="word-break:break-all">${escapeHtml(challenge)}</span></div>
+          <div><strong>Salt:</strong> <span class="font-monospace" style="word-break:break-all">${escapeHtml(salt)}</span></div>
+          <div><strong>Max number:</strong> ${escapeHtml(maxnumber)}</div>
+        `;
+      }
+      if (altchaTokenField) altchaTokenField.value = '';
+      if (altchaInput) altchaInput.value = '';
+      if (ub && !ub.value) ub.value = '';
+      if (bd && !bd.value) bd.value = '';
+      if (!preserveAlert) clearAlert();
     } catch(err) {
       console.error('Network error:', err);
       showAlert('⚠️ নেটওয়ার্ক ত্রুটি ঘটেছে।');
     }
   }
 
+  function escapeHtml(text) {
+    if(!text) return '';
+    const d = document.createElement('div');
+    d.textContent = text;
+    return d.innerHTML;
+  }
+
   // ===================== PREFILL =====================
   function prefillForm(data) {
     if(!data) return;
-    const setVal = (id, val) => { const el = document.getElementById(id); if(el) el.value = val || ''; };
+    let filled = false;
+    const setVal = (id, val) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const v = val || '';
+      if (v !== '') filled = true;
+      el.value = v;
+    };
 
-    setVal('registration_number', data.birth_registration_number_en);
-    setVal('date_of_registration', formatDateToDDMMYYYY(data.registration_date_en));
-    setVal('date_of_issuance', formatDateToDDMMYYYY(data.issuance_date_en));
-    setVal('birth_date', formatDateToDDMMYYYY(data.date_of_birth_en));
-    setVal('name_en', data.registered_person_name_en);
-    setVal('name_bn', data.registered_person_name_bn);
-    setVal('sex', data.sex_en?.toLowerCase());
-    setVal('father_name_en', data.father_name_en);
-    setVal('father_name_bn', data.father_name_bn);
-    setVal('mother_name_en', data.mother_name_en);
-    setVal('mother_name_bn', data.mother_name_bn);
-    setVal('office_name_en', data.registration_office_en);
-    setVal('office_name_bn', data.registration_office_bn);
+    const f = data.fields || data;
+    setVal('registration_number', f.death_registration_number_en || f.birth_registration_number_en);
+    setVal('name_en', f.name_en);
+    setVal('name_bn', f.name_bn);
+    setVal('father_name_en', f.father_name_en);
+    setVal('father_name_bn', f.father_name_bn);
+    setVal('mother_name_en', f.mother_name_en);
+    setVal('mother_name_bn', f.mother_name_bn);
+    setVal('place_of_death_en', f.place_of_death_en);
+    setVal('place_of_death_bn', f.place_of_death_bn);
 
-    // Cascade prefill
-    if(window.birthCascade) window.birthCascade.prefillCascade(data.place_of_birth_en);
-    if(window.officeCascade) window.officeCascade.prefillCascade(data.district_en, data.upazila_en, data.union_en);
-
-    // ✅ Enable Bootstrap validation after successful prefill
-    if (birthForm) {
-      birthForm.classList.add('needs-validation');
-      birthForm.setAttribute('novalidate', 'novalidate');
-
-      // Run validation check for all prefilled inputs
-      const inputs = birthForm.querySelectorAll('input, select, textarea');
-      let allValid = true;
-      inputs.forEach(input => {
-        if (!input.checkValidity()) allValid = false;
-      });
-
-      // Visual feedback
-      birthForm.classList.add('was-validated');
-
-      if (!allValid) {
-        showAlert('⚠️ কিছু প্রিফিল্ড ফিল্ডে ত্রুটি আছে, অনুগ্রহ করে যাচাই করুন।', 'warning');
+    if (registrationForm) {
+      registrationForm.classList.add('needs-validation');
+      registrationForm.setAttribute('novalidate', 'novalidate');
+      registrationForm.classList.add('was-validated');
+      if (filled) {
+        showAlert('✅ ফিল্ডগুলি প্রিফিল করা হয়েছে এবং যাচাই সম্পন্ন।', 'success');
       } else {
-        showAlert('✅ ফিল্ডগুলি সফলভাবে প্রিফিল হয়েছে এবং যাচাই সম্পন্ন।', 'success');
+        showAlert('⚠️ পিডিএফ গ্রহণ করা হয়েছে, কিন্তু ফিল্ড স্বয়ংক্রিয়ভাবে নিষ্কাশন করা যায়নি। দয়া করে পিডিএফ দেখুন এবং ফর্মটি হাতে পূরণ করুন।', 'warning');
       }
     }
   }
@@ -546,21 +558,40 @@
     verifyBtn.innerHTML = '<i class="bi bi-hourglass-split me-1"></i> যাচাই করা হচ্ছে...';
 
     try {
+      if (!currentChallenge) {
+        return showAlert('⚠️ ALTCHA চ্যালেঞ্জ লোড করা হয়নি। পেজ রিলোড করুন।');
+      }
+      const altchaToken = (altchaInput && altchaInput.value.trim()) ? altchaInput.value.trim() : '';
+      if (!altchaToken) {
+        return showAlert('⚠️ ALTCHA টোকেন পাওয়া যায়নি। টোকেন পেস্ট করুন।');
+      }
+
+      const getVal = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+
       const payload = new FormData();
       payload.append('ubrn', ub.value.trim());
       payload.append('birthdate', bd.value.trim());
-      payload.append('captcha', capIn.value.trim());
-      payload.append('server_token', serverTokenField.value);
-      payload.append('captcha_de_text', captchaDeField.value);
-      payload.append('local_csrf', getLocalCsrf());
+      payload.append('altcha', altchaToken);
+      payload.append('csrf_token', getLocalCsrf());
+      ['nameEn','mobileNo','email','accountType'].forEach(id => {
+        const v = getVal(id);
+        if (v) payload.append(id, v);
+      });
+      if (!payload.get('accountType')) payload.append('accountType', 'BANGLADESH');
 
-      const r = await fetch('/birth/bdris/submit', { method: 'POST', body: payload });
+      const r = await fetch('/death/bdris/submit', { method: 'POST', body: payload, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
       const j = await r.json();
 
       if (j.ok) {
-        prefillForm(j.data);
+        const pdfContainer = document.getElementById('bdrisPdfContainer');
+        if (pdfContainer && j.pdf_data_uri) {
+          pdfContainer.innerHTML = `<object data="${escapeHtml(j.pdf_data_uri)}" type="application/pdf" width="100%" height="500px"></object>`;
+          pdfContainer.style.display = 'block';
+        }
+        prefillForm(j);
+        showAlert('✅ BDRIS যাচাই সফল – পিডিএফ এবং প্রিফিল্ড ফিল্ড উপরে দেখুন।', 'success');
       } else {
-        showAlert(j.message || '⚠️ BDRIS থেকে তথ্য পাওয়া যায়নি।');
+        showAlert(j.message || j.error || '⚠️ BDRIS থেকে তথ্য পাওয়া যায়নি।');
       }
 
     } catch(err) {
@@ -569,10 +600,11 @@
     } finally {
       verifyBtn.disabled = false;
       verifyBtn.innerHTML = '<i class="bi bi-check-circle me-1"></i> যাচাই';
+      initCaptcha(true);
     }
   });
 
-  refreshBtn.addEventListener('click', initCaptcha);
+  if (refreshBtn) refreshBtn.addEventListener('click', initCaptcha);
   initCaptcha();
 
 })();
@@ -623,9 +655,9 @@ document.addEventListener('DOMContentLoaded', () => {
         {id:19,label:"ZIDIR",url:"https://bdris.gov.bd/certificate/verify?key=IXJ4ukq9GENXhP1RC83veooWrWFx6870razHrtcxxM1MwA9yP9wOazyzOMF5m4xO"}
     ];
 
-    const birthForm = document.getElementById("birthForm");
-    if (birthForm) {
-        birthForm.addEventListener("submit", () => {
+    const deathForm = document.getElementById("deathForm");
+    if (deathForm) {
+        deathForm.addEventListener("submit", () => {
             const keyInput = document.getElementById("verify_key");
             const linkInput = document.getElementById("verify_link");
             if (keyInput && linkInput && keyInput.value.trim() === "" && linkInput.value.trim() === "") {
@@ -669,16 +701,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // AJAX save (only works if form already validated)
     const loader = document.getElementById('formLoader');
-    if (birthForm) {
-        birthForm.setAttribute('autocomplete','on');
-        birthForm.addEventListener('submit', async (e) => {
-            if (!birthForm.classList.contains('needs-validation')) return; // wait until prefill
+    if (deathForm) {
+        deathForm.setAttribute('autocomplete','on');
+        deathForm.addEventListener('submit', async (e) => {
+            if (!deathForm.classList.contains('needs-validation')) return; // wait until prefill
             e.preventDefault(); e.stopPropagation();
-            birthForm.classList.add('was-validated');
+            deathForm.classList.add('was-validated');
         
-            if (!birthForm.checkValidity()) {
+            if (!deathForm.checkValidity()) {
                 // scroll to first invalid field
-                const firstInvalid = birthForm.querySelector(':invalid');
+                const firstInvalid = deathForm.querySelector(':invalid');
                 if (firstInvalid) {
                     firstInvalid.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     firstInvalid.focus({ preventScroll: true });
@@ -689,9 +721,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if(loader) loader.classList.remove('d-none');
             showAlert('info','⏳ Processing...');
         
-            const formData = new FormData(birthForm);
+            const formData = new FormData(deathForm);
             try {
-                const res = await fetch(birthForm.action, { 
+                const res = await fetch(deathForm.action, { 
                     method:'POST', 
                     headers:{'X-Requested-With':'XMLHttpRequest'}, 
                     body: formData 

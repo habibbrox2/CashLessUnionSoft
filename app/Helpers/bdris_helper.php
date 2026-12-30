@@ -216,67 +216,210 @@ if (!function_exists('bdris_captcha_file')) {
     }
 }
 
-/* ---------------- CURL WRAPPERS ---------------- */
-if (!function_exists('bdris_curl_get')) {
-    function bdris_curl_get($url, $cookie_file, $referer = null, $raw = false)
+/* ---------------- BDRIS API CONFIG (new everify.bdris.gov.bd contract) ---------------- */
+/*
+ * The BDRIS e-Verification portal moved from server-rendered HTML forms
+ * (/UBRNVerification/Search returning <table>) to a React SPA backed by
+ * /birth-death-verification-service/api/verification which returns a PDF.
+ * Birth/death lookup now requires:
+ *   1. an ALTCHA challenge (/altcha/v1/challenge) solved manually by the user,
+ *   2. a POST to /verification with {recordType, accountNo, date, nameEn,
+ *      mobileNo, email, accountType, altcha},
+ *   3. optional OAuth bearer token when BDRIS_CLIENT_ID/SECRET are configured.
+ *
+ * The old table-based HTML parser (bdris_parse_birth_html / bdris_parse_death_html)
+ * is left in place as legacy/dead code but is no longer called by the new flow.
+ */
+if (!function_exists('bdris_api_base')) {
+    function bdris_api_base()
     {
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_COOKIEJAR => $cookie_file,
-            CURLOPT_COOKIEFILE => $cookie_file,
-            CURLOPT_HTTPHEADER => [
-                'Origin: https://everify.bdris.gov.bd',
-                'Referer: https://everify.bdris.gov.bd/',
-                'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
-            ],
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2
-        ]);
-        $res = curl_exec($ch);
-        $err = curl_error($ch);
-        $http = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        if ($res === false || $http >= 400) {
-            bdris_log("curl_get failed $url http=$http err=$err");
-            return false;
-        }
-        return $res;
+        return rtrim(getenv('BDRIS_BASE_URL') ?: 'https://everify.bdris.gov.bd', '/');
     }
 }
 
-if (!function_exists('bdris_curl_post_raw')) {
-    function bdris_curl_post_raw($url, $body, $cookie_file, $referer = null, $boundary = null)
+if (!function_exists('bdris_oauth_configured')) {
+    function bdris_oauth_configured()
+    {
+        return !empty(getenv('BDRIS_CLIENT_ID')) && !empty(getenv('BDRIS_CLIENT_SECRET'));
+    }
+}
+
+/**
+ * Obtain an OAuth bearer token (client_credentials) when credentials are configured.
+ * Returns null when not configured or on failure (caller proceeds without bearer).
+ */
+if (!function_exists('bdris_obtain_oauth_token')) {
+    function bdris_obtain_oauth_token()
+    {
+        $clientId = getenv('BDRIS_CLIENT_ID') ?: '';
+        $clientSecret = getenv('BDRIS_CLIENT_SECRET') ?: '';
+        $tokenUrl = getenv('BDRIS_TOKEN_URL') ?: bdris_api_base() . '/auth/connect/token';
+        if (!$clientId || !$clientSecret) {
+            bdris_log('BDRIS OAuth not configured; proceeding without bearer token');
+            return null;
+        }
+        $body = http_build_query([
+            'grant_type'    => 'client_credentials',
+            'client_id'     => $clientId,
+            'client_secret' => $clientSecret,
+            'scope'         => getenv('BDRIS_SCOPE') ?: 'openid profile',
+        ]);
+        $res = bdris_curl($tokenUrl, 'POST', $body, null, null, 'application/json', [
+            'Content-Type: application/x-www-form-urlencoded',
+        ]);
+        if (!$res['ok']) {
+            bdris_log('BDRIS OAuth token failed http=' . ($res['http'] ?? '?') . ' err=' . ($res['err'] ?? 'unknown'));
+            return null;
+        }
+        $data = json_decode($res['body'], true);
+        return $data['access_token'] ?? null;
+    }
+}
+
+/**
+ * Generic BDRIS API curl wrapper.
+ * Returns ['ok'=>bool, 'body'=>string|null, 'http'=>int, 'err'=>string|null].
+ */
+if (!function_exists('bdris_curl')) {
+    function bdris_curl($url, $method = 'GET', $body = null, $token = null, $cookieFile = null, $accept = 'application/json', array $extraHeaders = [])
     {
         $ch = curl_init($url);
         $headers = [
-            "Origin: https://everify.bdris.gov.bd",
-            "Referer: https://everify.bdris.gov.bd",
-            "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
-            "Content-Type: multipart/form-data; boundary=$boundary",
-            "Content-Length: " . strlen($body)
+            'Origin: https://everify.bdris.gov.bd',
+            'Referer: https://everify.bdris.gov.bd/',
+            'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+            'Accept: ' . $accept,
         ];
+        if ($token) {
+            $headers[] = 'Authorization: Bearer ' . $token;
+        }
+        if ($method === 'POST' && $body !== null) {
+            if (is_string($body)) {
+                $headers[] = 'Content-Type: application/x-www-form-urlencoded';
+                $headers[] = 'Content-Length: ' . strlen($body);
+                curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+            } else {
+                $json = json_encode($body);
+                if ($json === false) {
+                    bdris_log('bdris_curl json_encode failed: ' . json_last_error_msg());
+                    return ['ok' => false, 'body' => null, 'http' => 0, 'err' => 'json_encode_failed'];
+                }
+                $headers[] = 'Content-Type: application/json';
+                $headers[] = 'Content-Length: ' . strlen($json);
+                curl_setopt($ch, CURLOPT_POSTFIELDS, $json);
+            }
+            curl_setopt($ch, CURLOPT_POST, true);
+        }
+        if (!empty($extraHeaders)) {
+            $headers = array_merge($headers, $extraHeaders);
+        }
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_COOKIEJAR => $cookie_file,
-            CURLOPT_COOKIEFILE => $cookie_file,
+            CURLOPT_COOKIEJAR => $cookieFile,
+            CURLOPT_COOKIEFILE => $cookieFile,
             CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $body,
             CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_TIMEOUT => 60,
+            CURLOPT_CONNECTTIMEOUT => 30,
         ]);
         $res = curl_exec($ch);
         $err = curl_error($ch);
         $http = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
-        if ($res === false || $http >= 400) {
-            bdris_log("curl_post_raw failed $url http=$http err=$err");
-            return false;
+        if ($res === false) {
+            bdris_log("bdris_curl failed $url http=$http err=$err");
+            return ['ok' => false, 'body' => null, 'http' => $http, 'err' => $err];
         }
-        return $res;
+        return ['ok' => $http < 400, 'body' => $res, 'http' => $http, 'err' => null];
+    }
+}
+
+/**
+ * Save verification PDF to storage/tmp and return its path (or null on failure).
+ */
+if (!function_exists('bdris_save_pdf')) {
+    function bdris_save_pdf($pdf)
+    {
+        if (!is_dir(TEMP_DIR)) {
+            @mkdir(TEMP_DIR, 0777, true);
+        }
+        $path = TEMP_DIR . '/bdris_verify_' . bin2hex(random_bytes(6)) . '.pdf';
+        if (@file_put_contents($path, $pdf) === false) {
+            bdris_log("bdris_save_pdf failed to write $path");
+            return null;
+        }
+        return $path;
+    }
+}
+
+/**
+ * Best-effort PDF text extraction (pure PHP, no external lib).
+ * Handles uncompressed and FlateDecode streams. Results are unreliable;
+ * treat as best-effort only. The authoritative output is the PDF itself.
+ */
+if (!function_exists('bdris_extract_pdf_text')) {
+    function bdris_extract_pdf_text($pdf)
+    {
+        $text = '';
+        if (preg_match_all('/stream\r?\n(.*?)endstream/is', $pdf, $matches, PREG_SET_ORDER)) {
+            foreach ($matches as $m) {
+                $raw = $m[1];
+                $decoded = $raw;
+                if (strpos($pdf, '/FlateDecode') !== false) {
+                    $d = @gzinflate($raw);
+                    if ($d === false) {
+                        $d = @gzuncompress($raw);
+                    }
+                    if ($d !== false) {
+                        $decoded = $d;
+                    }
+                }
+                if (preg_match_all('/\((?:[^()\\\\]|\\\\.)*\)\s*(?:Tj|TJ)\s*/', $decoded, $t, PREG_SET_ORDER)) {
+                    foreach ($t as $tt) {
+                        $piece = trim($tt[0], "() \t\r\n\0\x0B");
+                        $piece = str_replace('\(', '(', str_replace('\)', ')', str_replace('\\\\', '\\', $piece)));
+                        $text .= ' ' . $piece;
+                    }
+                }
+            }
+        }
+        return ['text' => trim(preg_replace('/\s+/', ' ', $text))];
+    }
+}
+
+/**
+ * Best-effort structured field extraction from verification PDF text.
+ * Marked best-effort: real PDF layout/encoding may differ; caller should not
+ * depend on these fields being present.
+ */
+if (!function_exists('bdris_parse_pdf_fields')) {
+    function bdris_parse_pdf_fields($text)
+    {
+        $fields = [];
+        if (empty($text)) {
+            return $fields;
+        }
+        $patterns = [
+            'birth_registration_number_en' => ['/birth\s*(?:registration\s*)?number[:\s]*([A-Za-z0-9]+)/i', '/(?:BRN|UBRN)[:\s]*([A-Za-z0-9]{10,})/i'],
+            'date_of_birth_en'             => ['/date\s*of\s*birth[:\s]*([0-9]{1,2}[\/\-][0-9]{1,2}[\/\-][0-9]{4})/i', '/dob[:\s]*([0-9]{1,2}[\/\-][0-9]{1,2}[\/\-][0-9]{4})/i'],
+            'registration_date_en'         => ['/registration\s*date[:\s]*([0-9]{1,2}[\/\-][0-9]{1,2}[\/\-][0-9]{4})/i'],
+            'issuance_date_en'             => ['/issuance\s*date[:\s]*([0-9]{1,2}[\/\-][0-9]{1,2}[\/\-][0-9]{4})/i'],
+            'name_en'                      => ['/name[:\s]*([A-Z][A-Z .]{2,})/i'],
+            'father_name_en'               => ['/father[:\s]*([A-Z][A-Z .]{2,})/i'],
+            'mother_name_en'               => ['/mother[:\s]*([A-Z][A-Z .]{2,})/i'],
+            'sex_en'                       => ['/sex[:\s]*(male|female|other)/i'],
+        ];
+        foreach ($patterns as $field => $regexes) {
+            foreach ($regexes as $re) {
+                if (preg_match($re, $text, $m)) {
+                    $fields[$field] = trim($m[1]);
+                    break;
+                }
+            }
+        }
+        return $fields;
     }
 }
 
@@ -496,44 +639,35 @@ if (!function_exists('bdris_convert_date')) {
 ================================================================ */
 
 /**
- * Generate captcha + verification token from BDRIS site
+ * Fetch ALTCHA challenge from BDRIS verification portal.
+ * The challenge is solved manually by the user (or by an ALTCHA widget on the
+ * frontend); PHP does NOT perform the proof-of-work.
+ *
+ * Returns ['status'=>'ok', 'challenge'=>[algorithm, challenge, salt, signature, maxnumber]]
+ * or ['status'=>'error', 'message'=>...].
  */
-if (!function_exists('bdris_generate_captcha')) {
-    function bdris_generate_captcha()
+if (!function_exists('bdris_get_altcha_challenge')) {
+    function bdris_get_altcha_challenge()
     {
         try {
             $cookie = bdris_cookie_file();
-            $base = 'https://everify.bdris.gov.bd';
-            $html = bdris_curl_get("$base/UBRNVerification", $cookie);
-            if (!$html) {
-                return ['status' => 'error', 'message' => 'Failed to load birth initial page'];
+            $res = bdris_curl(bdris_api_base() . '/altcha/v1/challenge', 'GET', null, null, $cookie, 'application/json');
+            if (!$res['ok']) {
+                return ['status' => 'error', 'message' => 'ALTCHA challenge fetch failed http=' . ($res['http'] ?? '?') . ' err=' . ($res['err'] ?? 'unknown')];
             }
-
-            $doc = new DOMDocument();
-            libxml_use_internal_errors(true);
-            @$doc->loadHTML($html);
-            libxml_clear_errors();
-            $xp = new DOMXPath($doc);
-
-            $token = $xp->evaluate("string(//input[@name='__RequestVerificationToken']/@value)");
-            $captcha_de_text = $xp->evaluate("string(//input[@name='CaptchaDeText']/@value)");
-
-            if (!$token || !$captcha_de_text) {
-                return ['status' => 'error', 'message' => 'Birth Token or Captcha text not found'];
+            $data = json_decode($res['body'], true);
+            if (!is_array($data) || !isset($data['challenge'], $data['salt'], $data['signature'])) {
+                return ['status' => 'error', 'message' => 'Invalid ALTCHA challenge response'];
             }
-
-            $captcha_url = "$base/DefaultCaptcha/Generate?t=" . urlencode($captcha_de_text);
-            $img = bdris_curl_get($captcha_url, $cookie, "$base/UBRNVerification", true);
-            if (!$img) {
-                return ['status' => 'error', 'message' => 'Birth Captcha image not fetched'];
-            }
-
-            $data_uri = 'data:image/png;base64,' . base64_encode($img);
             return [
-                'status' => 'ok',
-                'token' => $token,
-                'captcha_de_text' => $captcha_de_text,
-                'captcha_data_uri' => $data_uri
+                'status'  => 'ok',
+                'challenge' => [
+                    'algorithm'  => $data['algorithm'] ?? 'SHA-256',
+                    'challenge'  => $data['challenge'],
+                    'salt'       => $data['salt'],
+                    'signature'  => $data['signature'],
+                    'maxnumber'  => $data['maxnumber'] ?? 1000000,
+                ],
             ];
         } catch (Throwable $e) {
             return ['status' => 'error', 'message' => $e->getMessage()];
@@ -545,150 +679,101 @@ if (!function_exists('bdris_generate_captcha')) {
  * Submit UBRN data and fetch parsed birth info
  */
 if (!function_exists('bdris_fetch_birth_data')) {
-    function bdris_fetch_birth_data($ubrn, $dob, $captcha, $token = '', $captcha_de_text = '')
+    function bdris_fetch_birth_data($ubrn, $dob, $altcha, $nameEn = '', $mobileNo = '', $email = '', $accountType = 'BANGLADESH', $token = null)
     {
-        try {
-            $cookie = bdris_cookie_file();
-            $base = 'https://everify.bdris.gov.bd';
-            $boundary = '----WebKitFormBoundary' . bin2hex(random_bytes(8));
-            $body = '';
-            $eol = "\r\n";
-
-            $fields = [
-                '__RequestVerificationToken' => $token,
-                'UBRN' => $ubrn,
-                'BirthDate' => $dob,
-                'CaptchaDeText' => $captcha_de_text,
-                'CaptchaInputText' => $captcha
-            ];
-            foreach ($fields as $name => $value) {
-                $body .= "--$boundary{$eol}Content-Disposition: form-data; name=\"$name\"{$eol}{$eol}$value{$eol}";
-            }
-            $body .= "--$boundary--{$eol}";
-
-            $html = bdris_curl_post_raw("$base/UBRNVerification/Search", $body, $cookie, null, $boundary);
-            if (!$html) {
-                return ['status' => 'error', 'message' => 'No birth response from BDRIS'];
-            }
-
-            $parsed = bdris_parse_html($html);
-            if (!$parsed || !isset($parsed['birth_registration_number_en'])) {
-                return ['status' => 'error', 'message' => 'Failed to parse Birth Data'];
-            }
-
-            // Convert date formats
-            $parsed['registration_date_en'] = bdris_convert_date($parsed['registration_date_en']);
-            $parsed['issuance_date_en'] = bdris_convert_date($parsed['issuance_date_en']);
-            $parsed['date_of_birth_en'] = bdris_convert_date($parsed['date_of_birth_en']);
-
-            return $parsed;
-        } catch (Throwable $e) {
-            return ['status' => 'error', 'message' => $e->getMessage()];
+        if (!$ubrn || !$dob || !$altcha) {
+            return ['status' => 'error', 'message' => 'Missing required fields: ubrn, dob, altcha'];
         }
+        // Accept DD-MM-YYYY or YYYY-MM-DD; BDRIS API wants YYYY-MM-DD
+        $dobIso = bdris_convert_date($dob, 'Y-m-d');
+        if (!$dobIso) {
+            return ['status' => 'error', 'message' => 'Invalid date format; use DD-MM-YYYY or YYYY-MM-DD'];
+        }
+        $payload = [
+            'recordType'  => 'BIRTH',
+            'accountNo'   => $ubrn,
+            'date'        => $dobIso,
+            'nameEn'      => $nameEn,
+            'mobileNo'    => $mobileNo,
+            'email'       => $email,
+            'accountType' => $accountType,
+        ];
+        return bdris_verify_record($payload, $altcha, $token);
     }
 }
 
 /**
- * Generate captcha + verification token for Death (UDRN)
+ * Fetch ALTCHA challenge for Death (UDRN) verification.
+ * Shares the same /altcha/v1/challenge endpoint as birth verification.
  */
 if (!function_exists('bdris_generate_death_captcha')) {
     function bdris_generate_death_captcha()
     {
-        try {
-            $cookie = bdris_cookie_file();
-            $base = 'https://everify.bdris.gov.bd';
-
-            $html = bdris_curl_get("$base/UDRNVerification", $cookie);
-            if (!$html) {
-                return ['status' => 'error', 'message' => 'Failed to load death verification page'];
-            }
-
-            $doc = new DOMDocument();
-            libxml_use_internal_errors(true);
-            @$doc->loadHTML($html);
-            libxml_clear_errors();
-            $xp = new DOMXPath($doc);
-
-            $token = $xp->evaluate("string(//input[@name='__RequestVerificationToken']/@value)");
-            $captcha_de_text = $xp->evaluate("string(//input[@name='CaptchaDeText']/@value)");
-
-            if (!$token || !$captcha_de_text) {
-                return ['status' => 'error', 'message' => 'Death Token or captcha text missing'];
-            }
-
-            $captcha_url = "$base/DefaultCaptcha/Generate?t=" . urlencode($captcha_de_text);
-            $img = bdris_curl_get($captcha_url, $cookie, "$base/UDRNVerification", true);
-
-            if (!$img) {
-                return ['status' => 'error', 'message' => 'Death Captcha image fetch failed'];
-            }
-
-            return [
-                'status' => 'ok',
-                'token'  => $token,
-                'captcha_de_text' => $captcha_de_text,
-                'captcha_data_uri' => 'data:image/png;base64,' . base64_encode($img)
-            ];
-        } catch (Throwable $e) {
-            return ['status' => 'error', 'message' => $e->getMessage()];
-        }
+        return bdris_get_altcha_challenge();
     }
 }
 
 /**
- * Submit UDRN and fetch parsed death registration info
+ * Submit UDRN and fetch parsed death registration info (new PDF-based flow).
  */
 if (!function_exists('bdris_fetch_death_data')) {
-    function bdris_fetch_death_data($udrn, $deathDate, $captcha, $token, $captcha_de_text)
+    function bdris_fetch_death_data($udrn, $deathDate, $altcha, $nameEn = '', $mobileNo = '', $email = '', $accountType = 'BANGLADESH', $token = null)
     {
+        if (!$udrn || !$deathDate || !$altcha) {
+            return ['status' => 'error', 'message' => 'Missing required fields: udrn, deathDate, altcha'];
+        }
+        $deathDateIso = bdris_convert_date($deathDate, 'Y-m-d');
+        if (!$deathDateIso) {
+            return ['status' => 'error', 'message' => 'Invalid date format; use DD-MM-YYYY or YYYY-MM-DD'];
+        }
+        $payload = [
+            'recordType'  => 'DEATH',
+            'accountNo'   => $udrn,
+            'date'        => $deathDateIso,
+            'nameEn'      => $nameEn,
+            'mobileNo'    => $mobileNo,
+            'email'       => $email,
+            'accountType' => $accountType,
+        ];
+        return bdris_verify_record($payload, $altcha, $token);
+    }
+}
+
+/**
+ * Core verification: POST to /birth-death-verification-service/api/verification.
+ * Returns the PDF (data URI + temp path) plus best-effort extracted text/fields.
+ */
+if (!function_exists('bdris_verify_record')) {
+    function bdris_verify_record(array $payload, $altcha, $token = null)
+    {
+        if (!$altcha) {
+            return ['status' => 'error', 'message' => 'ALTCHA token is required'];
+        }
         $cookie = bdris_cookie_file();
-        $url = 'https://everify.bdris.gov.bd/UDRNVerification/Search';
-
-        $postData = http_build_query([
-            '__RequestVerificationToken' => $token,
-            'UBRN' => $udrn,
-            'BirthDate' => $deathDate,
-            'CaptchaDeText' => $captcha_de_text,
-            'CaptchaInputText' => $captcha
-        ]);
-
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $postData,
-            CURLOPT_COOKIEJAR => $cookie,
-            CURLOPT_COOKIEFILE => $cookie,
-            CURLOPT_HTTPHEADER => [
-                'Content-Type: application/x-www-form-urlencoded',
-                'Origin: https://everify.bdris.gov.bd',
-                'Referer: https://everify.bdris.gov.bd/UDRNVerification/Search',
-                'User-Agent: Mozilla/5.0'
-            ],
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2
-        ]);
-
-        $html = curl_exec($ch);
-        $http = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $err  = curl_error($ch);
-        curl_close($ch);
-
-        if ($html === false || $http >= 400) {
-            bdris_log("Death POST failed http=$http err=$err");
-            return ['status' => 'error', 'message' => 'Death request failed'];
+        $body = array_merge($payload, ['altcha' => $altcha]);
+        $res = bdris_curl(bdris_api_base() . '/birth-death-verification-service/api/verification', 'POST', $body, $token, $cookie, 'application/pdf');
+        if (!$res['ok']) {
+            return [
+                'status' => 'error',
+                'message' => 'Verification request failed http=' . ($res['http'] ?? '?') . ' err=' . ($res['err'] ?? 'unknown'),
+            ];
         }
-
-        // DEBUG (optional but recommended)
-        file_put_contents(__DIR__ . '/death_debug.html', $html);
-
-        $parsed = bdris_parse_death_html($html);
-
-        if (empty($parsed['death_registration_number_en'])) {
-            return ['status' => 'error', 'message' => 'Invalid death record or captcha'];
+        $pdf = $res['body'];
+        if ($pdf === false || $pdf === '') {
+            return ['status' => 'error', 'message' => 'No verification PDF returned from BDRIS'];
         }
-
-        return $parsed;
+        $pdfPath = bdris_save_pdf($pdf);
+        $dataUri = 'data:application/pdf;base64,' . base64_encode($pdf);
+        $extracted = bdris_extract_pdf_text($pdf);
+        $fields = bdris_parse_pdf_fields($extracted['text'] ?? '');
+        return [
+            'status'      => 'ok',
+            'pdf_data_uri'=> $dataUri,
+            'pdf_path'    => $pdfPath,
+            'pdf_bytes'   => strlen($pdf),
+            'extracted_text' => $extracted['text'] ?? '',
+            'fields'      => $fields,
+            'message'     => 'Verification PDF received from BDRIS',
+        ];
     }
 }
