@@ -104,55 +104,98 @@ $router->post('/birth/delete/{id}', function($id) use ($birthService, $authServi
 });
 
 // ================================================================
-// BDRIS Integration
+// BDRIS Integration (new everify.bdris.gov.bd contract)
+// Portal is now a React SPA: /altcha/v1/challenge for ALTCHA, then POST
+// /birth-death-verification-service/api/verification returning a PDF.
+// ALTCHA is solved manually by the user (frontend/ALTCHA widget), not in PHP.
 // ================================================================
-$router->get('/birth/bdris/init', function() use ($authService) {
-    $authService->ensureCan('manage_births');
-    header('Content-Type: application/json; charset=utf-8');
-    try {
-        $res = bdris_generate_captcha();
-        if (!$res || ($res['status'] ?? 'error') === 'error') {
-            echo json_encode(['ok' => false, 'error' => $res['message'] ?? 'Captcha fetch failed']);
-            return;
-        }
-        echo json_encode([
-            'ok' => true,
-            'token' => $res['token'] ?? '',
-            'captcha_de_text' => $res['captcha_de_text'] ?? '',
-            'captcha_data_uri' => $res['captcha_data_uri'] ?? ''
-        ]);
-    } catch (\Throwable $e) {
-        error_log('BDRIS request error: ' . $e->getMessage());
-        echo json_encode(['ok' => false, 'error' => 'সার্ভার ত্রুটি ঘটেছে।']);
-    }
-});
 
-$router->post('/birth/bdris/submit', function() use ($authService) {
-    $authService->ensureCan('manage_births');
+/**
+ * Shared handler for /birth/bdris/submit and /death/bdris/submit.
+ * The route prefix selects recordType; the payload still carries it explicitly.
+ */
+$bdrisVerificationHandler = function(string $recordType) {
     header('Content-Type: application/json; charset=utf-8');
-    $ubrn = $_POST['ubrn'] ?? '';
-    // Input is DD-MM-YYYY; BDRIS requires YYYY-MM-DD
-    $dob  = normalizeDateToMysql(sanitize_input($_POST['birthdate'] ?? ''));
-    $captcha = $_POST['captcha'] ?? '';
-    $token = $_POST['server_token'] ?? '';
-    $captcha_de_text = $_POST['captcha_de_text'] ?? '';
+    $ubrn       = $_POST['ubrn'] ?? '';
+    // Input may be DD-MM-YYYY or YYYY-MM-DD; helper normalizes to YYYY-MM-DD
+    $date       = $_POST['birthdate'] ?? '';
+    $altcha     = $_POST['altcha'] ?? '';
+    $nameEn     = $_POST['nameEn'] ?? '';
+    $mobileNo   = $_POST['mobileNo'] ?? '';
+    $email      = $_POST['email'] ?? '';
+    $accountType = $_POST['accountType'] ?? 'BANGLADESH';
 
-    if (!$ubrn || !$dob || !$captcha) {
-        echo json_encode(['ok' => false, 'error' => 'Missing required fields']);
+    if (!$ubrn || !$date || !$altcha) {
+        echo json_encode(['ok' => false, 'error' => 'Missing required fields (record number, date, ALTCHA token)']);
         return;
     }
 
     try {
-        $res = bdris_fetch_birth_data($ubrn, $dob, $captcha, $token, $captcha_de_text);
+        $token = bdris_obtain_oauth_token(); // null when OAuth not configured
+        $res = $recordType === 'DEATH'
+            ? bdris_fetch_death_data($ubrn, $date, $altcha, $nameEn, $mobileNo, $email, $accountType, $token)
+            : bdris_fetch_birth_data($ubrn, $date, $altcha, $nameEn, $mobileNo, $email, $accountType, $token);
         if (!$res || ($res['status'] ?? '') === 'error') {
             echo json_encode(['ok' => false, 'error' => $res['message'] ?? 'Fetch failed']);
             return;
         }
-        echo json_encode(['ok' => true, 'data' => $res]);
+        echo json_encode([
+            'ok'             => true,
+            'pdf_data_uri'   => $res['pdf_data_uri'] ?? '',
+            'pdf_bytes'      => $res['pdf_bytes'] ?? 0,
+            'fields'         => $res['fields'] ?? [],
+            'extracted_text' => $res['extracted_text'] ?? '',
+        ]);
     } catch (\Throwable $e) {
-        error_log('BDRIS request error: ' . $e->getMessage());
+        error_log('BDRIS submit error: ' . $e->getMessage());
         echo json_encode(['ok' => false, 'error' => 'সার্ভার ত্রুটি ঘটেছে।']);
     }
+};
+
+$router->get('/birth/bdris/init', function() use ($authService) {
+    $authService->ensureCan('manage_births');
+    header('Content-Type: application/json; charset=utf-8');
+    try {
+        $res = bdris_get_altcha_challenge();
+        if (!$res || ($res['status'] ?? 'error') === 'error') {
+            echo json_encode(['ok' => false, 'error' => $res['message'] ?? 'ALTCHA challenge fetch failed']);
+            return;
+        }
+        echo json_encode([
+            'ok'        => true,
+            'challenge' => $res['challenge'] ?? []
+        ]);
+    } catch (\Throwable $e) {
+        error_log('BDRIS init error: ' . $e->getMessage());
+        echo json_encode(['ok' => false, 'error' => 'সার্ভার ত্রুটি ঘটেছে।']);
+    }
+});
+
+$router->post('/birth/bdris/submit', function() use ($bdrisVerificationHandler) {
+    $bdrisVerificationHandler('BIRTH');
+});
+
+$router->get('/death/bdris/init', function() use ($authService) {
+    $authService->ensureCan('manage_deaths');
+    header('Content-Type: application/json; charset=utf-8');
+    try {
+        $res = bdris_get_altcha_challenge();
+        if (!$res || ($res['status'] ?? 'error') === 'error') {
+            echo json_encode(['ok' => false, 'error' => $res['message'] ?? 'ALTCHA challenge fetch failed']);
+            return;
+        }
+        echo json_encode([
+            'ok'        => true,
+            'challenge' => $res['challenge'] ?? []
+        ]);
+    } catch (\Throwable $e) {
+        error_log('BDRIS death init error: ' . $e->getMessage());
+        echo json_encode(['ok' => false, 'error' => 'সার্ভার ত্রুটি ঘটেছে।']);
+    }
+});
+
+$router->post('/death/bdris/submit', function() use ($bdrisVerificationHandler) {
+    $bdrisVerificationHandler('DEATH');
 });
 
 // ================================================================
