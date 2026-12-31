@@ -233,14 +233,16 @@ if (!function_exists('bdris_captcha_file')) {
 if (!function_exists('bdris_api_base')) {
     function bdris_api_base()
     {
-        return rtrim(getenv('BDRIS_BASE_URL') ?: 'https://everify.bdris.gov.bd', '/');
+        return rtrim($_ENV['BDRIS_BASE_URL'] ?? ($_SERVER['BDRIS_BASE_URL'] ?? getenv('BDRIS_BASE_URL')) ?: 'https://everify.bdris.gov.bd', '/');
     }
 }
 
 if (!function_exists('bdris_oauth_configured')) {
     function bdris_oauth_configured()
     {
-        return !empty(getenv('BDRIS_CLIENT_ID')) && !empty(getenv('BDRIS_CLIENT_SECRET'));
+        $clientId = $_ENV['BDRIS_CLIENT_ID'] ?? $_SERVER['BDRIS_CLIENT_ID'] ?? getenv('BDRIS_CLIENT_ID');
+        $clientSecret = $_ENV['BDRIS_CLIENT_SECRET'] ?? $_SERVER['BDRIS_CLIENT_SECRET'] ?? getenv('BDRIS_CLIENT_SECRET');
+        return !empty($clientId) && !empty($clientSecret);
     }
 }
 
@@ -251,9 +253,9 @@ if (!function_exists('bdris_oauth_configured')) {
 if (!function_exists('bdris_obtain_oauth_token')) {
     function bdris_obtain_oauth_token()
     {
-        $clientId = getenv('BDRIS_CLIENT_ID') ?: '';
-        $clientSecret = getenv('BDRIS_CLIENT_SECRET') ?: '';
-        $tokenUrl = getenv('BDRIS_TOKEN_URL') ?: bdris_api_base() . '/auth/connect/token';
+        $clientId = $_ENV['BDRIS_CLIENT_ID'] ?? $_SERVER['BDRIS_CLIENT_ID'] ?? getenv('BDRIS_CLIENT_ID') ?: '';
+        $clientSecret = $_ENV['BDRIS_CLIENT_SECRET'] ?? $_SERVER['BDRIS_CLIENT_SECRET'] ?? getenv('BDRIS_CLIENT_SECRET') ?: '';
+        $tokenUrl = $_ENV['BDRIS_TOKEN_URL'] ?? $_SERVER['BDRIS_TOKEN_URL'] ?? getenv('BDRIS_TOKEN_URL') ?: bdris_api_base() . '/auth/connect/token';
         if (!$clientId || !$clientSecret) {
             bdris_log('BDRIS OAuth not configured; proceeding without bearer token');
             return null;
@@ -262,7 +264,7 @@ if (!function_exists('bdris_obtain_oauth_token')) {
             'grant_type'    => 'client_credentials',
             'client_id'     => $clientId,
             'client_secret' => $clientSecret,
-            'scope'         => getenv('BDRIS_SCOPE') ?: 'openid profile',
+            'scope'         => $_ENV['BDRIS_SCOPE'] ?? $_SERVER['BDRIS_SCOPE'] ?? getenv('BDRIS_SCOPE') ?: 'openid profile',
         ]);
         $res = bdris_curl($tokenUrl, 'POST', $body, null, null, 'application/json', [
             'Content-Type: application/x-www-form-urlencoded',

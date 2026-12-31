@@ -1,18 +1,18 @@
-﻿{# /death/form.twig  #}
+﻿{# /birth/form.twig  #}
 {% extends "layout.twig" %}
 
-{% block title %} মৃত্য নিবন্ধন{% endblock %}
+{% block title %} জন্ম নিবন্ধন{% endblock %}
 
 {% block content %}
 <div class="container my-5">
-    <h1 class="mb-4 text-center">{{ header_title ?? (death.id ? 'মৃত্য নিবন্ধন (সম্পাদনা)' : 'নতুন মৃত্য নিবন্ধন') }}</h1>
+    <h1 class="mb-4 text-center">{{ header_title ?? (birth.id ? 'জন্ম নিবন্ধন (সম্পাদনা)' : 'নতুন জন্ম নিবন্ধন') }}</h1>
 
-    <a href="/death" class="btn btn-secondary text-end mb-3">
+    <a href="{{ url }}/birth" class="btn btn-secondary text-end mb-3">
         <i class="bi bi-arrow-left"></i> ফিরে যান / Back to List
     </a>
 
 
-{% if death.id is not defined %}
+{% if birth.id is not defined %}
 <!-- ================= UBRN Verification Form ================= -->
 <div class="card shadow-sm mb-4 rounded-4 border-0">
     <div class="card-header bg-primary text-white d-flex align-items-center">
@@ -27,29 +27,30 @@
 
             <div class="row g-3">
 
-                <!-- UDRN -->
+                <!-- UBRN -->
                 <div class="col-md-6">
-                    <label for="ubrn" class="form-label">মৃত্য নিবন্ধন নম্বর <span class="text-danger">*</span></label>
+                    <label for="ubrn" class="form-label">জন্ম নিবন্ধন নম্বর <span class="text-danger">*</span></label>
                     <input id="ubrn" name="ubrn" type="text" class="form-control" placeholder="20002611471127204" required>
                 </div>
 
-                <!-- Death Date -->
+                <!-- Birth Date -->
                 <div class="col-md-6">
-                    <label for="deathdate" class="form-label">মৃত্য তারিখ <span class="text-danger">*</span></label>
-                    <input id="deathdate" name="deathdate" type="text" class="form-control datepicker" placeholder="DD-MM-YYYY" required>
+                    <label for="birthdate" class="form-label">জন্ম তারিখ <span class="text-danger">*</span></label>
+                    <input id="birthdate" name="birthdate" type="text" class="form-control datepicker" placeholder="DD-MM-YYYY" required>
                 </div>
 
                 <!-- ALTCHA (manual input) -->
                 <div class="col-md-6">
                     <label class="form-label">ALTCHA টোকেন <span class="text-danger">*</span></label>
                     <div id="altchaBlock" class="mb-2 small text-muted" style="font-size:0.85rem; word-break:break-all;"></div>
+                    <div id="altchaWidgetContainer" class="mb-3" style="min-height: 60px;"></div>
                     <div class="input-group">
                         <input id="altchaInput" name="altcha_token" type="text" class="form-control" placeholder="সালভ করা ALTCHA টোকেন এখানে পেস্ট করুন" required>
                         <button id="refreshBtn" type="button" class="btn btn-outline-secondary" title="Refresh Challenge">
                             <i class="bi bi-arrow-clockwise"></i>
                         </button>
                     </div>
-                    <div class="form-text mt-1">BDRIS পোর্টাল থেকে ALTCHA চ্যালেঞ্জ সলভ করে টোকেনটি এখানে পেস্ট করুন।</div>
+                    <div class="form-text mt-1">ALTCHA widget দিয় challenged solve হলে টোকেন স্বয়ংক্রিয়ভাবেই পাওঁবে, অন্যথায় ম্যানুয়ালি টOKEN পেস্ট করুন।</div>
                 </div>
 
                 <!-- Verify Button -->
@@ -73,50 +74,17 @@
 </div>
 
 
-
-
-
 <!-- ===================== Custom Styles ===================== -->
 <style>
-    #captchaBlock img {
-        width: 280px;      /* fixed width */
-        height: 60px;      /* fixed height */
-        object-fit: contain; /* maintain aspect ratio */
-        border: 1px solid #ced4da;
-        border-radius: 5px;
-        background: #f8f9fa;
-    }
-
-    #captchaBlock button {
-        height: 38px;      /* match input height */
-    }
-
-    @media (max-width: 576px) {
-        #captchaBlock {
-            flex-direction: column;
-            align-items: flex-start;
-        }
-        #captchaBlock img, #captchaBlock button {
-            width: 100%;
-        }
-    }
+    /* BDRIS ALTCHA / verify layout kept minimal; #captchaBlock removed in new flow */
 </style>
 {% endif %}
 
 
-	
+<!-- ================= Main Birth Form ================= -->
 
-
-
-
-
-
-
-
-<!-- ================= Main death Form ================= -->
-
-        <form id="deathForm" action="/death/save" method="post" class="needs-validation" novalidate>
-            <input type="hidden" name="id" value="{{ death.id ?? '' }}">
+        <form id="birthForm" action="{{ url }}/birth/save" method="post" class="needs-validation" novalidate>
+            <input type="hidden" name="id" value="{{ birth.id ?? '' }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
             <div id="formAlert" class="mb-3">
@@ -129,29 +97,30 @@
             </div>
 	<div class="card shadow-sm mb-4 rounded-4 border-0">
 	    <div class="card-header bg-success text-white">
-	        <i class="bi bi-journal-check me-2"></i> death Registration
+	        <i class="bi bi-journal-check me-2"></i> Birth Registration
 	    </div>
 	    <div class="card-body">
 	            <div class="row g-3">
 	                <div class="col-md-4">
-	                    <label for="registration_number" class="form-label">death Registration Number <span class="text-danger">*</span></label>
+	                    <label for="registration_number" class="form-label">Birth Registration Number <span class="text-danger">*</span></label>
 	                    <input type="text" id="registration_number" name="registration_number" class="form-control"
 	                           placeholder="20250000000000001" pattern="\d{17}" maxlength="17" required
-	                           value="{{ death.registration_number ?? '' }}">
+	                           value="{{ birth.registration_number ?? '' }}">
 	                    <div class="invalid-feedback">১৭ ডিজিটের রেজিস্ট্রেশন নম্বর দিন।</div>
+	                    <div class="form-text mt-1" id="registration_number_count">0 / 17 digits</div>
 	                </div>
 	
 	                <div class="col-md-4">
 	                    <label for="date_of_registration" class="form-label">Date of Registration <span class="text-danger">*</span></label>
 	                    <input type="text" id="date_of_registration" name="date_of_registration" class="form-control datepicker"
-	                           placeholder="DD-MM-YYYY" required value="{{ death.date_of_registration ? death.date_of_registration|date('d-m-Y') : '' }}">
+	                           placeholder="DD-MM-YYYY" required value="{{ birth.date_of_registration ? birth.date_of_registration|date('d-m-Y') : '' }}">
 	                    <div class="invalid-feedback">নিবন্ধনের তারিখ দিন।</div>
 	                </div>
 	
 	                <div class="col-md-4">
 	                    <label for="date_of_issuance" class="form-label">Date of Issuance <span class="text-danger">*</span></label>
 	                    <input type="text" id="date_of_issuance" name="date_of_issuance" class="form-control datepicker"
-	                           placeholder="DD-MM-YYYY" required value="{{ death.date_of_issuance ? death.date_of_issuance|date('d-m-Y') : '' }}">
+	                           placeholder="DD-MM-YYYY" required value="{{ birth.date_of_issuance ? birth.date_of_issuance|date('d-m-Y') : '' }}">
 	                </div>
 	            </div>
 	        </div>
@@ -166,29 +135,29 @@
 		        <div class="row g-3">
 		            <div class="col-md-6">
 		                <label for="name_bn" class="form-label">নাম (Bengali) <span class="text-danger">*</span></label>
-		                <input type="text" id="name_bn" name="name_bn" class="form-control" placeholder="বাংলায় নাম লিখুন" required
-		                    value="{{ death.name_bn ?? '' }}">
+		                <input type="text" id="name_bn" name="name_bn" class="form-control" placeholder="বাংলায় নাম লিখুন" required
+		                    value="{{ (birth.name_bn ?? '')|replace({"'":'', '"':'', '&#039;':'', '&quot;':''}) }}">
 		                <div class="invalid-feedback">নাম লিখুন।</div>
 		            </div>
 		            <div class="col-md-6">
 		                <label for="name_en" class="form-label">Name (English) <span class="text-danger">*</span></label>
 		                <input type="text" id="name_en" name="name_en" class="form-control" placeholder="Enter name in English" required
-		                    value="{{ death.name_en ?? '' }}">
+		                    value="{{ (birth.name_en ?? '')|replace({"'":'', '"':'', '&#039;':'', '&quot;':''}) }}">
 		                <div class="invalid-feedback">Name in English is required.</div>
 		            </div>
 		              <div class="col-md-6">
-		                <label for="death_date" class="form-label">Date of death <span class="text-danger">*</span></label>
-		                <input type="text" id="death_date" name="death_date" class="form-control datepicker" placeholder="DD-MM-YYYY" required
-		                    value="{{ death.death_date ? death.death_date|date('d-m-Y') : '' }}">
-		                <div class="invalid-feedback">Enter death date.</div>
+		                <label for="birth_date" class="form-label">Date of Birth <span class="text-danger">*</span></label>
+		                <input type="text" id="birth_date" name="birth_date" class="form-control datepicker" placeholder="DD-MM-YYYY" required
+		                    value="{{ birth.birth_date ? birth.birth_date|date('d-m-Y') : '' }}">
+		                <div class="invalid-feedback">Enter birth date.</div>
 		            </div>
 		            <div class="col-md-6">
 		                <label for="sex" class="form-label">Sex <span class="text-danger">*</span></label>
 		                <select id="sex" name="sex" class="form-select" required>
 		                    <option value="">Select</option>
-		                    <option value="male" {% if death.sex == 'male' %}selected{% endif %}>Male</option>
-		                    <option value="female" {% if death.sex == 'female' %}selected{% endif %}>Female</option>
-		                    <option value="other" {% if death.sex == 'other' %}selected{% endif %}>Other</option>
+		                    <option value="male" {% if birth.sex == 'male' %}selected{% endif %}>Male</option>
+		                    <option value="female" {% if birth.sex == 'female' %}selected{% endif %}>Female</option>
+		                    <option value="other" {% if birth.sex == 'other' %}selected{% endif %}>Other</option>
 		                </select>
 		                <div class="invalid-feedback">Select gender.</div>
 		            </div>
@@ -207,40 +176,40 @@
                         <div class="row g-3">
                             <div class="col-md-4">
                                 <label for="father_name_bn" class="form-label">পিতার নাম (Bengali) <span class="text-danger">*</span></label>
-                                <input type="text" id="father_name_bn" name="father_name_bn" class="form-control" placeholder="বাংলায় নাম লিখুন" required
-                                    value="{{ death.father_name_bn ?? '' }}">
+                                <input type="text" id="father_name_bn" name="father_name_bn" class="form-control" placeholder="বাংলায় নাম লিখুন" required
+                                    value="{{ (birth.father_name_bn ?? '')|replace({"'":'', '"':'', '&#039;':'', '&quot;':''}) }}">
                                 <div class="invalid-feedback">পিতার নাম দিন।</div>
                             </div>
                             <div class="col-md-4">
                                 <label for="father_name_en" class="form-label">Father's Name (EN) <span class="text-danger">*</span></label>
                                 <input type="text" id="father_name_en" name="father_name_en" class="form-control" placeholder="Enter father's name in English" required
-                                    value="{{ death.father_name_en ?? '' }}">
+                                    value="{{ (birth.father_name_en ?? '')|replace({"'":'', '"':'', '&#039;':'', '&quot;':''}) }}">
                                 <div class="invalid-feedback">Father's name required.</div>
                             </div>
                             <div class="col-md-4">
                                 <label for="father_nationality_en" class="form-label">Father's Nationality</label>
                                 <input type="text" id="father_nationality_en" name="father_nationality_en" class="form-control" placeholder="Bangladeshi"
-                                    value="{{ death.father_nationality_en ?? 'Bangladeshi' }}">
-                                <input type="hidden" id="father_nationality_bn" name="father_nationality_bn" value="{{ death.father_nationality_bn ?? 'বাংলাদেশী' }}">
+                                    value="{{ birth.father_nationality_en ?? 'Bangladeshi' }}">
+                                <input type="hidden" id="father_nationality_bn" name="father_nationality_bn" value="{{ birth.father_nationality_bn ?? 'বাংলাদেশী' }}">
                             </div>
 
                             <div class="col-md-4">
                                 <label for="mother_name_bn" class="form-label">মাতার নাম (Bengali) <span class="text-danger">*</span></label>
-                                <input type="text" id="mother_name_bn" name="mother_name_bn" class="form-control" placeholder="বাংলায় নাম লিখুন" required
-                                    value="{{ death.mother_name_bn ?? '' }}">
+                                <input type="text" id="mother_name_bn" name="mother_name_bn" class="form-control" placeholder="বাংলায় নাম লিখুন" required
+                                    value="{{ (birth.mother_name_bn ?? '')|replace({"'":'', '"':'', '&#039;':'', '&quot;':''}) }}">
                                 <div class="invalid-feedback">মাতার নাম দিন।</div>
                             </div>
                             <div class="col-md-4">
                                 <label for="mother_name_en" class="form-label">Mother's Name (EN) <span class="text-danger">*</span></label>
                                 <input type="text" id="mother_name_en" name="mother_name_en" class="form-control" placeholder="Enter mother's name in English" required
-                                    value="{{ death.mother_name_en ?? '' }}">
+                                    value="{{ (birth.mother_name_en ?? '')|replace({"'":'', '"':'', '&#039;':'', '&quot;':''}) }}">
                                 <div class="invalid-feedback">Mother's name required.</div>
                             </div>
                             <div class="col-md-4">
                                 <label for="mother_nationality_en" class="form-label">Mother's Nationality</label>
                                 <input type="text" id="mother_nationality_en" name="mother_nationality_en" class="form-control" placeholder="Bangladeshi"
-                                    value="{{ death.mother_nationality_en ?? 'Bangladeshi' }}">
-                                <input type="hidden" id="mother_nationality_bn" name="mother_nationality_bn" value="{{ death.mother_nationality_bn ?? 'বাংলাদেশী' }}">
+                                    value="{{ birth.mother_nationality_en ?? 'Bangladeshi' }}">
+                                <input type="hidden" id="mother_nationality_bn" name="mother_nationality_bn" value="{{ birth.mother_nationality_bn ?? 'বাংলাদেশী' }}">
                             </div>
                         </div>
                     </div>
@@ -263,12 +232,12 @@
                     <option value="{{ d.name_en|default('')|trim }}" 
                             data-geo-id="{{ d.id }}" 
                             data-name-bn="{{ d.name_bn|default('')|trim }}"
-                            {% if death.district_office_en|default('')|trim == d.name_en|trim %}selected{% endif %}>
+                            {% if birth.district_office_en|default('')|trim == d.name_en|trim %}selected{% endif %}>
                         {{ d.name_en }} / {{ d.name_bn }}
                     </option>
                     {% endfor %}
                 </select>
-                <input type="hidden" id="district_office_bn" name="district_office_bn" value="{{ death.district_office_bn|default('')|trim }}">
+                <input type="hidden" id="district_office_bn" name="district_office_bn" value="{{ birth.district_office_bn|default('')|trim }}">
                 <div class="invalid-feedback">Select district.</div>
             </div>
 
@@ -281,12 +250,12 @@
                     <option value="{{ u.name_en|default('')|trim }}" 
                             data-geo-id="{{ u.id }}" 
                             data-name-bn="{{ u.name_bn|default('')|trim }}"
-                            {% if death.upazila_office_en|default('')|trim == u.name_en|trim %}selected{% endif %}>
+                            {% if birth.upazila_office_en|default('')|trim == u.name_en|trim %}selected{% endif %}>
                         {{ u.name_en }} / {{ u.name_bn }}
                     </option>
                     {% endfor %}
                 </select>
-                <input type="hidden" id="upazila_office_bn" name="upazila_office_bn" value="{{ death.upazila_office_bn|default('')|trim }}">
+                <input type="hidden" id="upazila_office_bn" name="upazila_office_bn" value="{{ birth.upazila_office_bn|default('')|trim }}">
                 <div class="invalid-feedback">Select upazila.</div>
             </div>
 
@@ -299,12 +268,12 @@
                     <option value="{{ u.name_en|default('')|trim }}" 
                             data-geo-id="{{ u.id }}" 
                             data-name-bn="{{ u.name_bn|default('')|trim }}"
-                            {% if death.union_office_en|default('')|trim == u.name_en|trim %}selected{% endif %}>
+                            {% if birth.union_office_en|default('')|trim == u.name_en|trim %}selected{% endif %}>
                         {{ u.name_en }} / {{ u.name_bn }}
                     </option>
                     {% endfor %}
                 </select>
-                <input type="hidden" id="union_office_bn" name="union_office_bn" value="{{ death.union_office_bn|default('')|trim }}">
+                <input type="hidden" id="union_office_bn" name="union_office_bn" value="{{ birth.union_office_bn|default('')|trim }}">
             </div>
 
         </div>
@@ -314,25 +283,25 @@
             <div class="col-md-6">
                 <label for="office_name_en" class="form-label">Office Name (EN) <span class="text-danger">*</span></label>
                 <input type="text" id="office_name_en" name="office_name_en" class="form-control" placeholder="Office name in English" required
-                    value="{{ death.office_name_en|default('')|trim }}">
+                    value="{{ (birth.office_name_en|default('')|trim)|replace({"'":'', '"':'', '&#039;':'', '&quot;':''}) }}">
                 <div class="invalid-feedback">Enter office name in English.</div>
             </div>
 
             <!-- Office Name (BN) -->
             <div class="col-md-6">
                 <label for="office_name_bn" class="form-label">Union / Office Name (BN)</label>
-                <input type="text" id="office_name_bn" name="office_name_bn" class="form-control" placeholder="উপজেলার অফিসের নাম বাংলায়"
-                    value="{{ death.office_name_bn|default('')|trim }}">
+                <input type="text" id="office_name_bn" name="office_name_bn" class="form-control" placeholder="উপজেলার অফিসের নাম বাংলায়"
+                    value="{{ birth.office_name_bn|default('')|trim }}">
                 <div class="invalid-feedback">Enter union/office name in Bangla.</div>
             </div>
         </div>
     </div>
 </div>
 
-{# ================= Place of death Info ================= #}
+{# ================= Place of Birth Info ================= #}
 <div class="card shadow-sm mb-4 rounded-4 border-0">
     <div class="card-header bg-info text-white">
-        <i class="bi bi-geo-alt-fill me-2"></i> Place of death
+        <i class="bi bi-geo-alt-fill me-2"></i> Place of Birth
     </div>
     <div class="card-body">
         <div class="row g-3">
@@ -341,16 +310,16 @@
             <div class="col-md-6">
                 <label for="country_en" class="form-label">Country <span class="text-danger">*</span></label>
                 <select id="country_en" name="country_en" class="form-select" required>
-                    <option value="Bangladesh" {% if death.country_en|default('')|trim == 'Bangladesh' %}selected{% endif %}>Bangladesh</option>
-                    <option value="India" {% if death.country_en|default('')|trim == 'India' %}selected{% endif %}>India</option>
-                    <option value="Pakistan" {% if death.country_en|default('')|trim == 'Pakistan' %}selected{% endif %}>Pakistan</option>
-                    <option value="Nepal" {% if death.country_en|default('')|trim == 'Nepal' %}selected{% endif %}>Nepal</option>
+                    <option value="Bangladesh" {% if birth.country_en|default('')|trim == 'Bangladesh' %}selected{% endif %}>Bangladesh</option>
+                    <option value="India" {% if birth.country_en|default('')|trim == 'India' %}selected{% endif %}>India</option>
+                    <option value="Pakistan" {% if birth.country_en|default('')|trim == 'Pakistan' %}selected{% endif %}>Pakistan</option>
+                    <option value="Nepal" {% if birth.country_en|default('')|trim == 'Nepal' %}selected{% endif %}>Nepal</option>
                 </select>
-                <input type="hidden" id="country_bn" name="country_bn" value="{{ death.country_bn|default('বাংলাদেশ')|trim }}">
+                <input type="hidden" id="country_bn" name="country_bn" value="{{ birth.country_bn|default('বাংলাদেশ')|trim }}">
                 <div class="invalid-feedback">Select country.</div>
             </div>
 
-            <!-- District of death -->
+            <!-- District of Birth -->
             <div class="col-md-6">
                 <label for="district_en" class="form-label">District <span class="text-danger">*</span></label>
                 <select id="district_en" name="district_en" class="form-select" required>
@@ -359,12 +328,12 @@
                     <option value="{{ d.name_en|default('')|trim }}" 
                             data-geo-id="{{ d.id }}" 
                             data-name-bn="{{ d.name_bn|default('')|trim }}"
-                            {% if death.district_en|default('')|trim == d.name_en|trim %}selected{% endif %}>
+                            {% if birth.district_en|default('')|trim == d.name_en|trim %}selected{% endif %}>
                         {{ d.name_en }} / {{ d.name_bn }}
                     </option>
                     {% endfor %}
                 </select>
-                <input type="hidden" id="district_bn" name="district_bn" value="{{ death.district_bn|default('')|trim }}">
+                <input type="hidden" id="district_bn" name="district_bn" value="{{ birth.district_bn|default('')|trim }}">
                 <div class="invalid-feedback">Select district.</div>
             </div>
 
@@ -373,9 +342,7 @@
 </div>
 
 
-
-
-{# ================= Permanent Address ================= #}
+{# ================= Permanent Address (with Autocomplete) ================= #}
 <div class="card shadow-sm mb-4 rounded-4 border-0">
     <div class="card-header bg-warning text-dark">
         <i class="bi bi-house-fill me-2"></i> Permanent Address
@@ -386,23 +353,90 @@
         <!-- Address in Bangla -->
         <div class="col-md-6">
             <label for="permanent_address_bn" class="form-label">Address (BN) <span class="text-danger">*</span></label>
-            <textarea id="permanent_address_bn" name="permanent_address_bn" class="form-control" rows="6" 
-                placeholder="উদাহরণ: ১২৩/এ, রোড-৫, ধানমন্ডি, ঢাকা-১২০৯" required>{{ death.permanent_address_bn ?? '' }}</textarea>
+            <div class="autocomplete-wrapper">
+                <textarea id="permanent_address_bn" name="permanent_address_bn" class="form-control address-autocomplete" rows="6" 
+                    placeholder="উদাহরণ: ১২৩/এ, রোড-৫, ধানমন্ডি, ঢাকা-১২০৯" required>{{ birth.permanent_address_bn ?? '' }}</textarea>
+                <ul class="autocomplete-dropdown address-dropdown" id="permanent_address_bn_list"></ul>
+            </div>
             <div class="invalid-feedback">Enter permanent address in Bangla.</div>
         </div>
         
         <!-- Address in English -->
         <div class="col-md-6">
             <label for="permanent_address_en" class="form-label">Address (EN) <span class="text-danger">*</span></label>
-            <textarea id="permanent_address_en" name="permanent_address_en" class="form-control" rows="6" 
-                placeholder="Example: 123/A, Road-5, Dhanmondi, Dhaka-1209" required>{{ death.permanent_address_en ?? '' }}</textarea>
+            <div class="autocomplete-wrapper">
+                <textarea id="permanent_address_en" name="permanent_address_en" class="form-control address-autocomplete" rows="6" 
+                    placeholder="Example: 123/A, Road-5, Dhanmondi, Dhaka-1209" required>{{ birth.permanent_address_en ?? '' }}</textarea>
+                <ul class="autocomplete-dropdown address-dropdown" id="permanent_address_en_list"></ul>
+            </div>
             <div class="invalid-feedback">Enter permanent address in English.</div>
         </div>
-
 
         </div>
     </div>
 </div>
+
+<style>
+/* ===== Permanent Address Autocomplete Styles ===== */
+.autocomplete-wrapper {
+    position: relative;
+}
+
+.autocomplete-dropdown.address-dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 1050;
+    max-height: 200px;
+    overflow-y: auto;
+    background: #fff;
+    border: 1px solid #ced4da;
+    border-top: none;
+    border-radius: 0 0 4px 4px;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.12);
+    display: none;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.autocomplete-dropdown.address-dropdown.show {
+    display: block;
+}
+
+.autocomplete-dropdown.address-dropdown li {
+    padding: 8px 12px;
+    cursor: pointer;
+    font-size: 13px;
+    color: #333;
+    border-bottom: 1px solid #f0f0f0;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.autocomplete-dropdown.address-dropdown li:last-child {
+    border-bottom: none;
+}
+
+.autocomplete-dropdown.address-dropdown li:hover,
+.autocomplete-dropdown.address-dropdown li.active {
+    background: #e8f4f8;
+    color: #008B8B;
+}
+
+.autocomplete-dropdown.address-dropdown li .address-match {
+    font-weight: 600;
+    color: #008B8B;
+}
+
+.autocomplete-dropdown.address-dropdown li .address-hint {
+    display: block;
+    font-size: 11px;
+    color: #999;
+    margin-top: 2px;
+}
+</style>
 
 
                 {# ================= QR Verification Section ================= #}
@@ -415,12 +449,12 @@
                             <div class="col-md-6">
                                 <label for="verify_key" class="form-label">Verify Key</label>
                                 <input type="text" id="verify_key" name="verify_key" class="form-control" placeholder="Enter verify key (optional)"
-                                    value="{{ death.verify_key ?? '' }}">
+                                    value="{{ birth.verify_key ?? '' }}">
                             </div>
                             <div class="col-md-6">
                                 <label for="verify_link" class="form-label">Verify Link</label>
                                 <input type="text" id="verify_link" name="verify_link" class="form-control" placeholder="https://example.com/verify (optional)"
-                                    value="{{ death.verify_link ?? '' }}">
+                                    value="{{ birth.verify_link ?? '' }}">
                             </div>
                         </div>
                     </div>
@@ -428,33 +462,30 @@
             
             <div class="d-flex justify-content-end align-items-center mt-4">
                 <button type="submit" id="saveBtn" class="btn btn-success px-4">
-                    <i class="bi bi-save me-1"></i> {{ death.id ? 'Update & Generate PDF' : 'Save & Generate PDF' }}
+                    <i class="bi bi-save me-1"></i> {{ birth.id ? 'Update & Generate PDF' : 'Save & Generate PDF' }}
                 </button>
                 <div id="formLoader" class="spinner-border text-success ms-3 d-none" role="status"></div>
             </div>
         </form>
 
 
-
-
-
 </div>
 
-{% endblock %}
-{% block scripts %}
+
 <script>
 (async function(){
   const frm = document.getElementById('frm');
-  const registrationForm = document.getElementById('deathForm');
+  const birthForm = document.getElementById('birthForm');
   const altchaBlock = document.getElementById('altchaBlock');
   const altchaInput = document.getElementById('altchaInput');
   const altchaTokenField = document.getElementById('altcha_token');
   const altchaChallengeField = document.getElementById('altcha_challenge');
   const ub = document.getElementById('ubrn');
-  const bd = document.getElementById('deathdate');
+  const bd = document.getElementById('birthdate');
   const verifyBtn = document.getElementById('verifyBtn');
   const refreshBtn = document.getElementById('refreshBtn');
   const alertBox = document.getElementById('alertBox');
+  const BASE_URL = '{{ url|e('js') }}';
 
   // ===================== Helpers =====================
   function getLocalCsrf() {
@@ -479,12 +510,18 @@
 
   let currentChallenge = null;
 
+  // SHA-256 helper (Web Crypto)
+  async function sha256(str) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+  }
+
   // ===================== ALTCHA INIT =====================
   async function initCaptcha(preserveAlert = false) {
     try {
-      const res = await fetch('/death/bdris/init');
+      const res = await fetch(BASE_URL + '/birth/bdris/init', { credentials: 'same-origin' });
       const j = await res.json();
-      if (!j.ok) return showAlert('⚠️ ALTCHA চ্যালেঞ্জ লোড করা যায়নি।');
+      if (!j.ok) return showAlert('⚠️ ALTCHA চ্যালেঞ्ज লোড করা যায়নি।');
 
       currentChallenge = j.challenge || null;
       if (currentChallenge && altchaBlock) {
@@ -503,7 +540,7 @@
       if (!preserveAlert) clearAlert();
     } catch(err) {
       console.error('Network error:', err);
-      showAlert('⚠️ নেটওয়ার্ক ত্রুটি ঘটেছে।');
+      showAlert('⚠️ নেটওয়ার্ক ত্রুটি ঘটেছে।');
     }
   }
 
@@ -517,122 +554,185 @@
   // ===================== PREFILL =====================
   function prefillForm(data) {
     if(!data) return;
-    let filled = false;
     const setVal = (id, val) => {
       const el = document.getElementById(id);
       if (!el) return;
-      const v = val || '';
-      if (v !== '') filled = true;
+      let v = String(val || '');
+      const temp = document.createElement('div');
+      temp.innerHTML = v;
+      v = ((temp.textContent || temp.innerText || '') + '').replace(/['"]/g, '');
       el.value = v;
     };
 
     const f = data.fields || data;
-    setVal('registration_number', f.death_registration_number_en || f.birth_registration_number_en);
+    setVal('registration_number', f.birth_registration_number_en);
+    const regCounterInput = document.getElementById('registration_number');
+    if (regCounterInput) regCounterInput.dispatchEvent(new Event('input', { bubbles: true }));
+    setVal('date_of_registration', formatDateToDDMMYYYY(f.registration_date_en));
+    setVal('date_of_issuance', formatDateToDDMMYYYY(f.issuance_date_en));
+    setVal('birth_date', formatDateToDDMMYYYY(f.date_of_birth_en));
     setVal('name_en', f.name_en);
     setVal('name_bn', f.name_bn);
+    setVal('sex', f.sex_en ? String(f.sex_en).toLowerCase() : '');
     setVal('father_name_en', f.father_name_en);
     setVal('father_name_bn', f.father_name_bn);
     setVal('mother_name_en', f.mother_name_en);
     setVal('mother_name_bn', f.mother_name_bn);
-    setVal('place_of_death_en', f.place_of_death_en);
-    setVal('place_of_death_bn', f.place_of_death_bn);
+    setVal('office_name_en', f.registration_office_en);
+    setVal('office_name_bn', f.registration_office_bn);
 
-    if (registrationForm) {
-      registrationForm.classList.add('needs-validation');
-      registrationForm.setAttribute('novalidate', 'novalidate');
-      registrationForm.classList.add('was-validated');
-      if (filled) {
-        showAlert('✅ ফিল্ডগুলি প্রিফিল করা হয়েছে এবং যাচাই সম্পন্ন।', 'success');
+    // Cascade prefill
+    if(window.birthCascade) window.birthCascade.prefillCascade(f.place_of_birth_en);
+    if(window.officeCascade) window.officeCascade.prefillCascade(f.district_en, f.upazila_en, f.union_en);
+
+    // ✅ Enable Bootstrap validation after successful prefill
+    if (birthForm) {
+      birthForm.classList.add('needs-validation');
+      birthForm.setAttribute('novalidate', 'novalidate');
+
+      const inputs = birthForm.querySelectorAll('input, select, textarea');
+      let allValid = true;
+      inputs.forEach(input => {
+        if (!input.checkValidity()) allValid = false;
+      });
+
+      birthForm.classList.add('was-validated');
+
+      if (!allValid) {
+        showAlert('⚠️ কিছু প্রিফিল্ড ফিল্ডে ত্রুটি আছে, অনুগ্রহ করে যাচাই করুন।', 'warning');
       } else {
-        showAlert('⚠️ পিডিএফ গ্রহণ করা হয়েছে, কিন্তু ফিল্ড স্বয়ংক্রিয়ভাবে নিষ্কাশন করা যায়নি। দয়া করে পিডিএফ দেখুন এবং ফর্মটি হাতে পূরণ করুন।', 'warning');
+        showAlert('✅ ফিল্ডগুলি সফলভাবে প্রিফিল হয়েছে এবং যাচাই সম্পন্ন।', 'success');
       }
     }
   }
 
-  // ===================== FORM SUBMIT =====================
-  frm.addEventListener('submit', async e => {
-    e.preventDefault();
-    clearAlert();
+  // ===================== UBRN VERIFY FORM SUBMIT =====================
+  if (frm) {
+    frm.addEventListener('submit', async e => {
+      e.preventDefault();
+      clearAlert();
 
-    verifyBtn.disabled = true;
-    verifyBtn.innerHTML = '<i class="bi bi-hourglass-split me-1"></i> যাচাই করা হচ্ছে...';
+      verifyBtn.disabled = true;
+      verifyBtn.innerHTML = '<i class="bi bi-hourglass-split me-1"></i> যাচাই করা হচ্ছে...';
 
-    try {
-      if (!currentChallenge) {
-        return showAlert('⚠️ ALTCHA চ্যালেঞ্জ লোড করা হয়নি। পেজ রিলোড করুন।');
-      }
-      const altchaToken = (altchaInput && altchaInput.value.trim()) ? altchaInput.value.trim() : '';
-      if (!altchaToken) {
-        return showAlert('⚠️ ALTCHA টোকেন পাওয়া যায়নি। টোকেন পেস্ট করুন।');
-      }
-
-      const getVal = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
-
-      const payload = new FormData();
-      payload.append('ubrn', ub.value.trim());
-      payload.append('birthdate', bd.value.trim());
-      payload.append('altcha', altchaToken);
-      payload.append('csrf_token', getLocalCsrf());
-      ['nameEn','mobileNo','email','accountType'].forEach(id => {
-        const v = getVal(id);
-        if (v) payload.append(id, v);
-      });
-      if (!payload.get('accountType')) payload.append('accountType', 'BANGLADESH');
-
-      const r = await fetch('/death/bdris/submit', { method: 'POST', body: payload, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-      const j = await r.json();
-
-      if (j.ok) {
-        const pdfContainer = document.getElementById('bdrisPdfContainer');
-        if (pdfContainer && j.pdf_data_uri) {
-          pdfContainer.innerHTML = `<object data="${escapeHtml(j.pdf_data_uri)}" type="application/pdf" width="100%" height="500px"></object>`;
-          pdfContainer.style.display = 'block';
+      try {
+        if (!currentChallenge) {
+          return showAlert('⚠️ ALTCHA চ্যালেঞ্জ লোড করা হয়নি। পেজ রিলোড করুন।');
         }
-        prefillForm(j);
-        showAlert('✅ BDRIS যাচাই সফল – পিডিএফ এবং প্রিফিল্ড ফিল্ড উপরে দেখুন।', 'success');
-      } else {
-        showAlert(j.message || j.error || '⚠️ BDRIS থেকে তথ্য পাওয়া যায়নি।');
+        const altchaToken = (altchaInput && altchaInput.value.trim()) ? altchaInput.value.trim() : '';
+        if (!altchaToken) {
+          return showAlert('⚠️ ALTCHA টোকেন পাওয়া যায়নি। টোকেন পেস্ট করুন।');
+        }
+        // Optional fields (only send if present in DOM)
+        const getVal = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+
+        const payload = new FormData();
+        payload.append('ubrn', ub.value.trim());
+        payload.append('birthdate', bd.value.trim());
+        payload.append('altcha', altchaToken);
+        payload.append('csrf_token', getLocalCsrf());
+        // Optional identity fields (used by BDRIS to narrow the match)
+        ['nameEn','mobileNo','email','accountType'].forEach(id => {
+          const v = getVal(id);
+          if (v) payload.append(id, v);
+        });
+        if (!payload.get('accountType')) payload.append('accountType', 'BANGLADESH');
+
+        const r = await fetch(BASE_URL + '/birth/bdris/submit', { method: 'POST', body: payload, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        const j = await r.json();
+
+        if (j.ok) {
+          // Show verification PDF
+          const pdfContainer = document.getElementById('bdrisPdfContainer');
+          if (pdfContainer && j.pdf_data_uri) {
+            pdfContainer.innerHTML = `<object data="${escapeHtml(j.pdf_data_uri)}" type="application/pdf" width="100%" height="500px"></object>`;
+            pdfContainer.style.display = 'block';
+          }
+          prefillForm(j);
+        } else {
+          showAlert(j.message || j.error || '⚠️ BDRIS থেকে তথ্য পাওয়া যায়নি।');
+        }
+
+      } catch(err) {
+        console.error('Network error:', err);
+        showAlert('⚠️ নেটওয়ার্ক ত্রুটি ঘটেছে।');
+      } finally {
+        verifyBtn.disabled = false;
+        verifyBtn.innerHTML = '<i class="bi bi-check-circle me-1"></i> যাচাই';
+        initCaptcha(true);
       }
+    });
+  }
 
+  if (refreshBtn) refreshBtn.addEventListener('click', () => initCaptcha());
+  if (frm) initCaptcha();
+
+  // ===================== ALTCHA WIDGET INIT =====================
+  (async function(){
+    try {
+      // Load ALTCHA widget SDK
+      const widgetScript = document.createElement('script');
+      widgetScript.src = 'https://cdn.altcha.org/widget/altcha-widget.js';
+      widgetScript.async = true;
+      widgetScript.onload = initAltchaWidget;
+      document.head.appendChild(widgetScript);
     } catch(err) {
-      console.error('Network error:', err);
-      showAlert('⚠️ নেটওয়ার্ক ত্রুটি ঘটেছে।');
-    } finally {
-      verifyBtn.disabled = false;
-      verifyBtn.innerHTML = '<i class="bi bi-check-circle me-1"></i> যাচাই';
-      initCaptcha(true);
+      console.error('Failed to load ALTCHA widget script:', err);
     }
-  });
+  })();
 
-  if (refreshBtn) refreshBtn.addEventListener('click', initCaptcha);
-  initCaptcha();
+  function initAltchaWidget() {
+    if (typeof AltchaWidget === 'undefined') {
+      console.error('ALTCHA widget not loaded');
+      return;
+    }
+    // Create the widget element inside the widget container
+    const widgetContainer = document.getElementById('altchaWidgetContainer');
+    if (!widgetContainer) return;
+    // Remove any existing widget
+    widgetContainer.innerHTML = '';
+    const widget = new AltchaWidget({
+      container: widgetContainer,
+      onVerificationCompleted: (token) => {
+        // Token is ready - populate the manual input field
+        const altchaInput = document.getElementById('altchaInput');
+        if (altchaInput) {
+          altchaInput.value = token;
+          showAltchaStatus('✅ ALTCHA widget solved');
+        }
+      },
+      onError: (error) => {
+        console.error('ALTCHA widget error:', error);
+        showAltchaStatus('⚠️ ALTCHA widget error');
+      }
+    });
+    widget.render();
+  }
+
+  function showAltchaStatus(message) {
+    const statusDiv = document.getElementById('altchaBlock');
+    if (statusDiv) {
+      statusDiv.innerHTML = `<div>${escapeHtml(message)}</div>`;
+    }
+  }
+
+  // Helper to escape HTML
+  function escapeHtml(text) {
+    if(!text) return '';
+    const d = document.createElement('div');
+    d.textContent = text;
+    return d.innerHTML;
+  }
 
 })();
 </script>
 
 
-<!-- ===================== SECONDARY LOGIC (QR, Nationality, AJAX Save) ===================== -->
+<!-- ===================== SECONDARY LOGIC (QR, Nationality, AJAX Save, Address Autocomplete) ===================== -->
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-    const uppercaseFields = [
-        '#name_en',
-        '#father_name_en',
-        '#mother_name_en',
-        '#office_name_en'
-    ];
 
-    document.querySelectorAll(uppercaseFields.join(',')).forEach(field => {
-        field.addEventListener('input', () => {
-            field.value = field.value.toUpperCase();
-        });
-    });
-    // Utility Alert
-    function showAlert(type, message) {
-        const alertBox = document.getElementById('formAlert');
-        if (alertBox) alertBox.innerHTML = `<div class="alert alert-${type}">${message}</div>`;
-    }
-
-    // ===================== QR Verification Auto Fill =====================
+    // ===================== QR List =====================
     const qrList = [
         {id:1,label:"DZIH",url:"https://bdris.gov.bd/certificate/verify?key=Y2p7chu0b0iI8aWymonnhfkpKoOKE3J5kRsiGb0ZVOe0SqgyoCnMtFT+wx+Ikn/O"},
         {id:2,label:"DMIQ",url:"https://bdris.gov.bd/certificate/verify?key=5gsdKUqk6MwdcGXYQrJJ3oFDeWtXYcK8sjPw9HTPyimw/CAb4Mia41mwDYBdwU/z"},
@@ -655,18 +755,58 @@ document.addEventListener('DOMContentLoaded', () => {
         {id:19,label:"ZIDIR",url:"https://bdris.gov.bd/certificate/verify?key=IXJ4ukq9GENXhP1RC83veooWrWFx6870razHrtcxxM1MwA9yP9wOazyzOMF5m4xO"}
     ];
 
-    const deathForm = document.getElementById("deathForm");
-    if (deathForm) {
-        deathForm.addEventListener("submit", () => {
-            const keyInput = document.getElementById("verify_key");
-            const linkInput = document.getElementById("verify_link");
-            if (keyInput && linkInput && keyInput.value.trim() === "" && linkInput.value.trim() === "") {
-                const r = qrList[Math.floor(Math.random() * qrList.length)];
-                keyInput.value = r.label;
-                linkInput.value = r.url;
-            }
-        });
+    // ===================== Registration Number Counter =====================
+    function updateRegistrationNumberCount() {
+        const input = document.getElementById('registration_number');
+        const counter = document.getElementById('registration_number_count');
+        if (!input || !counter) return;
+        const len = input.value.length;
+        counter.textContent = `${len} / 17 digits`;
+        counter.classList.toggle('text-success', len === 17);
+        counter.classList.toggle('text-muted', len !== 17);
     }
+
+    const regNumInput = document.getElementById('registration_number');
+    if (regNumInput) {
+        regNumInput.addEventListener('input', updateRegistrationNumberCount);
+        updateRegistrationNumberCount();
+    }
+
+    // ===================== Uppercase Fields =====================
+    const uppercaseFields = [
+        '#name_en',
+        '#father_name_en',
+        '#mother_name_en',
+        '#office_name_en'
+    ];
+
+    document.querySelectorAll(uppercaseFields.join(',')).forEach(field => {
+        field.addEventListener('input', () => {
+            field.value = field.value.toUpperCase();
+        });
+    });
+
+    // ===================== Block Quotes in Name Fields =====================
+    const noQuoteFields = [
+        '#name_bn', '#name_en',
+        '#father_name_bn', '#father_name_en',
+        '#mother_name_bn', '#mother_name_en',
+        '#office_name_en'
+    ];
+
+    document.querySelectorAll(noQuoteFields.join(',')).forEach(field => {
+        field.addEventListener('input', () => {
+            field.value = field.value.replace(/['"]/g, '');
+        });
+    });
+
+    // ===================== Utility Alert =====================
+    function showAlert(type, message) {
+        const alertBox = document.getElementById('formAlert');
+        if (alertBox) alertBox.innerHTML = `<div class="alert alert-${type}">${message}</div>`;
+    }
+
+    // ===================== Country Sync =====================
     const countryMap = {
         'Bangladesh':'বাংলাদেশ',
         'India':'ভারত',
@@ -677,16 +817,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const countrySelect = document.getElementById('country_en');
     const countryBn = document.getElementById('country_bn');
 
-    countrySelect.addEventListener('change', ()=>{
-        countryBn.value = countryMap[countrySelect.value] || countrySelect.value;
-    });
-    // Nationality sync
+    if (countrySelect) {
+        countrySelect.addEventListener('change', () => {
+            countryBn.value = countryMap[countrySelect.value] || countrySelect.value;
+        });
+    }
+
+    // ===================== Nationality Sync =====================
     const nationalityMap = {
         'bangladeshi':'বাংলাদেশী',
-        'indian':'ভারতীয়',
+        'indian':'ভারতীয়',
         'pakistani':'পাকিস্তানি',
         'nepalese':'নেপালি'
     };
+
     function syncNationality(enId, bnId) {
         const en = document.getElementById(enId), bn = document.getElementById(bnId);
         if (!en) return;
@@ -699,45 +843,191 @@ document.addEventListener('DOMContentLoaded', () => {
     syncNationality('father_nationality_en', 'father_nationality_bn');
     syncNationality('mother_nationality_en', 'mother_nationality_bn');
 
-    // AJAX save (only works if form already validated)
-    const loader = document.getElementById('formLoader');
-    if (deathForm) {
-        deathForm.setAttribute('autocomplete','on');
-        deathForm.addEventListener('submit', async (e) => {
-            if (!deathForm.classList.contains('needs-validation')) return; // wait until prefill
-            e.preventDefault(); e.stopPropagation();
-            deathForm.classList.add('was-validated');
-        
-            if (!deathForm.checkValidity()) {
-                // scroll to first invalid field
-                const firstInvalid = deathForm.querySelector(':invalid');
+    // ===================== AJAX Save (Single Submit Listener) =====================
+    const birthForm = document.getElementById('birthForm');
+    const loader    = document.getElementById('formLoader');
+    const saveBtn   = document.getElementById('saveBtn');
+
+    if (birthForm) {
+        birthForm.setAttribute('autocomplete', 'on');
+
+        birthForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+
+            // ── QR Auto-fill (merged here — no separate listener needed) ──
+            const keyInput  = document.getElementById('verify_key');
+            const linkInput = document.getElementById('verify_link');
+            if (keyInput && linkInput && keyInput.value.trim() === '' && linkInput.value.trim() === '') {
+                const r = qrList[Math.floor(Math.random() * qrList.length)];
+                keyInput.value  = r.label;
+                linkInput.value = r.url;
+            }
+
+            // ── Bootstrap Validation ──
+            birthForm.classList.add('was-validated');
+
+            if (!birthForm.checkValidity()) {
+                const firstInvalid = birthForm.querySelector(':invalid');
                 if (firstInvalid) {
                     firstInvalid.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     firstInvalid.focus({ preventScroll: true });
                 }
+                // Validation failed — spinner was never shown, nothing to hide
                 return;
             }
-        
-            if(loader) loader.classList.remove('d-none');
-            showAlert('info','⏳ Processing...');
-        
-            const formData = new FormData(deathForm);
+
+            // ── Show spinner & disable button ──
+            if (loader)  loader.classList.remove('d-none');
+            if (saveBtn) saveBtn.disabled = true;
+            showAlert('info', '⏳ Processing...');
+
             try {
-                const res = await fetch(deathForm.action, { 
-                    method:'POST', 
-                    headers:{'X-Requested-With':'XMLHttpRequest'}, 
-                    body: formData 
+                const formData = new FormData(birthForm);
+                const res = await fetch(birthForm.action, {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    body: formData
                 });
+
+                if (!res.ok) throw new Error(`Server error: ${res.status}`);
+
                 const json = await res.json();
                 if (json.alert) showAlert(json.alert.type, json.alert.message);
                 if (json.pdf_url) window.open(json.pdf_url, '_blank');
-            } catch(err) {
+
+            } catch (err) {
                 showAlert('danger', `⚠️ Network error: ${err.message}`);
             } finally {
-                if(loader) loader.classList.add('d-none');
+                // ── Always hide spinner & re-enable button ──
+                if (loader)  loader.classList.add('d-none');
+                if (saveBtn) saveBtn.disabled = false;
             }
         });
     }
+
+    // ===================== Permanent Address Autocomplete =====================
+    let autocompleteTimer = null;
+
+    function setupAddressAutocomplete(textareaId, listId) {
+        const textarea = document.getElementById(textareaId);
+        const list = document.getElementById(listId);
+        if (!textarea || !list) return;
+
+        // Fetch suggestions from API
+        async function fetchSuggestions(query) {
+            if (query.length < 2) {
+                list.innerHTML = '';
+                list.classList.remove('show');
+                return;
+            }
+            try {
+                const res = await fetch(`/api/birth/addresses?q=${encodeURIComponent(query)}`);
+                const data = await res.json();
+                renderSuggestions(data, query);
+            } catch (err) {
+                console.error('Address autocomplete error:', err);
+            }
+        }
+
+        // Render suggestion dropdown
+        function renderSuggestions(items, query) {
+            list.innerHTML = '';
+            if (!items || items.length === 0) {
+                list.classList.remove('show');
+                return;
+            }
+
+            const field = textareaId === 'permanent_address_bn' ? 'permanent_address_bn' : 'permanent_address_en';
+
+            items.forEach(item => {
+                const address = item[field] || '';
+                if (!address) return;
+
+                const li = document.createElement('li');
+                li.textContent = address;
+                li.dataset.value = address;
+
+                li.addEventListener('mousedown', (e) => {
+                    e.preventDefault();
+                    textarea.value = li.dataset.value;
+                    list.classList.remove('show');
+                    textarea.focus();
+                    // Trigger input event for validation
+                    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                });
+
+                list.appendChild(li);
+            });
+
+            list.classList.add('show');
+        }
+
+        // Input handler with debounce
+        textarea.addEventListener('input', () => {
+            clearTimeout(autocompleteTimer);
+            const val = textarea.value.trim();
+            if (val.length < 2) {
+                list.classList.remove('show');
+                return;
+            }
+            autocompleteTimer = setTimeout(() => fetchSuggestions(val), 300);
+        });
+
+        // Focus handler
+        textarea.addEventListener('focus', () => {
+            const val = textarea.value.trim();
+            if (val.length >= 2 && list.children.length > 0) {
+                list.classList.add('show');
+            }
+        });
+
+        // Blur handler (with delay for mousedown capture)
+        textarea.addEventListener('blur', () => {
+            setTimeout(() => list.classList.remove('show'), 200);
+        });
+
+        // Keyboard navigation
+        textarea.addEventListener('keydown', (e) => {
+            if (!list.classList.contains('show')) return;
+
+            const items = list.querySelectorAll('li');
+            if (items.length === 0) return;
+
+            let active = list.querySelector('li.active');
+            let idx = active ? Array.from(items).indexOf(active) : -1;
+
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                idx = Math.min(idx + 1, items.length - 1);
+                items.forEach(el => el.classList.remove('active'));
+                items[idx].classList.add('active');
+                items[idx].scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                items.forEach(el => el.classList.remove('active'));
+                if (idx > 0) {
+                    idx--;
+                    items[idx].classList.add('active');
+                    items[idx].scrollIntoView({ block: 'nearest' });
+                }
+            } else if (e.key === 'Enter' || e.key === 'Tab') {
+                if (idx >= 0 && idx < items.length) {
+                    e.preventDefault();
+                    textarea.value = items[idx].dataset.value;
+                    list.classList.remove('show');
+                    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+            } else if (e.key === 'Escape') {
+                list.classList.remove('show');
+            }
+        });
+    }
+
+    // Initialize autocomplete on both address fields
+    setupAddressAutocomplete('permanent_address_bn', 'permanent_address_bn_list');
+    setupAddressAutocomplete('permanent_address_en', 'permanent_address_en_list');
+
 });
 </script>
 
@@ -973,10 +1263,4 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 </script>
 
-
-
-
-
-
 {% endblock %}
-

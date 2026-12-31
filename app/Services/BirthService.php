@@ -278,7 +278,7 @@ class BirthService
     /**
      * Generate birth certificate PDF
      */
-    public function generateBirthPdf(int $id): void
+    public function generateBirthPdf(int $id, string $mode = 'I'): void
     {
         $app = $this->birthModel->getById($id);
         if (!$app) {
@@ -311,7 +311,7 @@ class BirthService
             'header_title' => 'জন্ম নিবন্ধন সনদ'
         ]);
 
-        birthPdf($html, $app['registration_number'], '', __DIR__ . '/../../public/assets/birth-bg.png', false);
+        birthPdf($html, $app['registration_number'], '', __DIR__ . '/../../public/assets/birth-bg.png', false, $mode);
     }
 
     /**

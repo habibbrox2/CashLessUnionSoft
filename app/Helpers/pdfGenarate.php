@@ -249,7 +249,7 @@ function generatePdf($htmlContent, $Filename = null)
         $mpdf->WriteHTML($sonodCss . $htmlContent, 0);
 
         ob_end_clean();
-        outputPdf($mpdf, $finalFilename);
+        outputPdf($mpdf, $finalFilename, $mode);
 
     } catch (\Mpdf\MpdfException $e) {
         ob_end_clean();
@@ -337,7 +337,7 @@ function makePdf($htmlContent, $Filename = null, $footerHTML = '', $backgroundIm
  * @param bool|string $showWatermark true=default, false=disable, or a custom path string
  * @param float  $watermarkOpacity   Opacity of watermark image (default 0.08)
  */
-function birthPdf($htmlContent, $Filename = null, $footerHTML = '', $backgroundImage = '', $showWatermark = true, $watermarkOpacity = 0.08)
+function birthPdf($htmlContent, $Filename = null, $footerHTML = '', $backgroundImage = '', $showWatermark = true, $watermarkOpacity = 0.08, $mode = 'I')
 {
     if (ob_get_length()) ob_end_clean();
     ob_start();
@@ -401,7 +401,7 @@ function birthPdf($htmlContent, $Filename = null, $footerHTML = '', $backgroundI
         $mpdf->WriteHTML($sonodCss . $css . $htmlContent, 0);
 
         ob_end_clean();
-        outputPdf($mpdf, $finalFilename);
+        outputPdf($mpdf, $finalFilename, $mode);
 
     } catch (\Mpdf\MpdfException $e) {
         if (ob_get_length()) ob_end_clean();
