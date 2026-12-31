@@ -43,13 +43,14 @@
                 <div class="col-md-6">
                     <label class="form-label">ALTCHA টোকেন <span class="text-danger">*</span></label>
                     <div id="altchaBlock" class="mb-2 small text-muted" style="font-size:0.85rem; word-break:break-all;"></div>
+                    <div id="altchaWidgetContainer" class="mb-3" style="min-height: 60px;"></div>
                     <div class="input-group">
                         <input id="altchaInput" name="altcha_token" type="text" class="form-control" placeholder="সালভ করা ALTCHA টোকেন এখানে পেস্ট করুন" required>
                         <button id="refreshBtn" type="button" class="btn btn-outline-secondary" title="Refresh Challenge">
                             <i class="bi bi-arrow-clockwise"></i>
                         </button>
                     </div>
-                    <div class="form-text mt-1">BDRIS পোর্টাল থেকে ALTCHA চ্যালেঞ্জ সলভ করে টোকেনটি এখানে পেস্ট করুন।</div>
+                    <div class="form-text mt-1">ALTCHA widget দিয় challenged solve হলে টোকেন স্বয়ংক্রিয়ভাবেই পাওঁবে, অন্যথায় ম্যানুয়ালি টOKEN পেস্ট করুন।</div>
                 </div>
 
                 <!-- Verify Button -->
@@ -665,6 +666,63 @@
 
   if (refreshBtn) refreshBtn.addEventListener('click', () => initCaptcha());
   if (frm) initCaptcha();
+
+  // ===================== ALTCHA WIDGET INIT =====================
+  (async function(){
+    try {
+      // Load ALTCHA widget SDK
+      const widgetScript = document.createElement('script');
+      widgetScript.src = 'https://cdn.altcha.org/widget/altcha-widget.js';
+      widgetScript.async = true;
+      widgetScript.onload = initAltchaWidget;
+      document.head.appendChild(widgetScript);
+    } catch(err) {
+      console.error('Failed to load ALTCHA widget script:', err);
+    }
+  })();
+
+  function initAltchaWidget() {
+    if (typeof AltchaWidget === 'undefined') {
+      console.error('ALTCHA widget not loaded');
+      return;
+    }
+    // Create the widget element inside the widget container
+    const widgetContainer = document.getElementById('altchaWidgetContainer');
+    if (!widgetContainer) return;
+    // Remove any existing widget
+    widgetContainer.innerHTML = '';
+    const widget = new AltchaWidget({
+      container: widgetContainer,
+      onVerificationCompleted: (token) => {
+        // Token is ready - populate the manual input field
+        const altchaInput = document.getElementById('altchaInput');
+        if (altchaInput) {
+          altchaInput.value = token;
+          showAltchaStatus('✅ ALTCHA widget solved');
+        }
+      },
+      onError: (error) => {
+        console.error('ALTCHA widget error:', error);
+        showAltchaStatus('⚠️ ALTCHA widget error');
+      }
+    });
+    widget.render();
+  }
+
+  function showAltchaStatus(message) {
+    const statusDiv = document.getElementById('altchaBlock');
+    if (statusDiv) {
+      statusDiv.innerHTML = `<div>${escapeHtml(message)}</div>`;
+    }
+  }
+
+  // Helper to escape HTML
+  function escapeHtml(text) {
+    if(!text) return '';
+    const d = document.createElement('div');
+    d.textContent = text;
+    return d.innerHTML;
+  }
 
 })();
 </script>

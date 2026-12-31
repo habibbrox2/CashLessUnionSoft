@@ -1,0 +1,5 @@
+$body = "username=administrator&password=654321&csrf_token=0a290e687b889340baf2bb40b73fbb8afb7cfe0d3fa6eb15e0928b1a82e3a446&return_json=1"
+$result = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/login" -Body $body -ContentType "application/x-www-form-urlencoded"
+Write-Output "Status: $($result.status)"
+Write-Output "Redirect: $($result.redirect)"
+Write-Output "Message: $($result.message)"

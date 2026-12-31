@@ -206,7 +206,7 @@ $router->get('/api/mcp/births/pdf/{id}', function ($id = null) use ($mcpBirthSer
     header('Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0');
     header('Pragma: no-cache');
     header('X-Content-Type-Options: nosniff');
-    $mcpBirthService->generateBirthPdf($birthId);
+    $mcpBirthService->generateBirthPdf($birthId, 'D');
 });
 
 $router->post('/api/mcp/births/create', function () use ($mcpBirthService, $parseMcpPayload) {

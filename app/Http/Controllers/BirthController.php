@@ -82,9 +82,12 @@ $router->post('/birth/save', function() use ($birthService, $authService) {
 });
 
 // GET : Birth PDF - all processing delegated to BirthService
-$router->get('/birth/pdf/{id}', function($id) use ($birthService, $authService) {
+$router->get('/birth/pdf/{id}', function($id) use ($birthService, $authService, $mysqli) {
     $authService->ensureCan('manage_births');
-    $birthService->generateBirthPdf((int)$id);
+    $settingService = new \app\Services\SettingService($mysqli);
+    $systemSettings = $settingService->getSystemSettings();
+    $pdfOutputMode = $systemSettings['pdf_output_mode'] ?? 'I';
+    $birthService->generateBirthPdf((int)$id, $pdfOutputMode);
 });
 
 // POST : Birth delete
@@ -113,8 +116,10 @@ $router->post('/birth/delete/{id}', function($id) use ($birthService, $authServi
 /**
  * Shared handler for /birth/bdris/submit and /death/bdris/submit.
  * The route prefix selects recordType; the payload still carries it explicitly.
+ * RBAC: enforce manage_births / manage_deaths per recordType.
  */
-$bdrisVerificationHandler = function(string $recordType) {
+$bdrisVerificationHandler = function(string $recordType) use ($authService) {
+    $authService->ensureCan($recordType === 'DEATH' ? 'manage_deaths' : 'manage_births');
     header('Content-Type: application/json; charset=utf-8');
     $ubrn       = $_POST['ubrn'] ?? '';
     // Input may be DD-MM-YYYY or YYYY-MM-DD; helper normalizes to YYYY-MM-DD
