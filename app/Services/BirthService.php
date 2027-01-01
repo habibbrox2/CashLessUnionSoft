@@ -55,25 +55,9 @@ class BirthService
             $data[$f] = sanitize_input($postData[$f] ?? '');
         }
 
-        // ── Office Name Parsing (optional server-side consistency) ────────
-        // Format expected: "ZONE 7, DHAKA SOUTH CITY CORPORATION"
-        $officeName = $data['office_name_en'] ?? '';
-        if (!empty($officeName)) {
-            $parts = explode(',', $officeName, 2);
-            $zonePart = trim($parts[0] ?? '');
-            $namePart = trim($parts[1] ?? '');
-
-            // Extract Union/Zone from first part (e.g., "ZONE 7")
-            if (preg_match('/^[A-Z]+\s*(\d+)/i', $zonePart, $m)) {
-                $data['union_office_en'] = $m[1];
-            }
-            // District = first word of name part (e.g., "DHAKA")
-            $nameWords = explode(' ', $namePart);
-            $data['district_office_en'] = $nameWords[0] ?? '';
-            // Upazila = rest of name part
-            $data['upazila_office_en'] = strlen($namePart) > strlen($nameWords[0])
-                ? implode(' ', array_slice($nameWords, 1)) : '';
-        }
+        // Office fields submitted explicitly by the form/MCP are authoritative.
+        // The office_name_en parser is a best-effort fallback for omitted fields.
+        $data = self::applyOfficeNameFallback($data);
 
         if (empty($data['name_bn']) || empty($data['birth_date'])) {
             throw new \Exception('নাম ও জন্মতারিখ প্রদান বাধ্যতামূলক।');
@@ -122,6 +106,61 @@ class BirthService
                 'pdf_url' => '/birth/pdf/' . $newId
             ];
         }
+    }
+
+    /**
+     * Best-effort derivation of registrar office fields from office_name_en.
+     *
+     * The edit form and MCP clients submit district/upazila/union office fields
+     * explicitly via cascading dropdowns. Those explicit values are authoritative
+     * and must never be overwritten by name parsing. Parsing only fills fields
+     * the caller left empty (e.g. an MCP payload containing just office_name_en).
+     *
+     * Expected office_name format: "ZONE 7, DHAKA SOUTH CITY CORPORATION".
+     *
+     * @param array<string,mixed> $data Whitelisted birth payload.
+     * @return array<string,mixed>
+     */
+    public static function applyOfficeNameFallback(array $data): array
+    {
+        $officeName = trim((string)($data['office_name_en'] ?? ''));
+        if ($officeName === '') {
+            return $data;
+        }
+
+        $parts = explode(',', $officeName, 2);
+        $zonePart = trim($parts[0] ?? '');
+        $namePart = trim($parts[1] ?? '');
+
+        // Extract Union/Zone from the first part (e.g. "ZONE 7").
+        $parsedUnion = '';
+        if (preg_match('/^[A-Z]+\s*(\d+)/i', $zonePart, $m)) {
+            $parsedUnion = $m[1];
+        }
+
+        // District = first word of the name part (e.g. "DHAKA");
+        // Upazila = remaining words.
+        $parsedDistrict = '';
+        $parsedUpazila = '';
+        if ($namePart !== '') {
+            $nameWords = explode(' ', $namePart);
+            $parsedDistrict = $nameWords[0] ?? '';
+            if (strlen($namePart) > strlen($parsedDistrict)) {
+                $parsedUpazila = implode(' ', array_slice($nameWords, 1));
+            }
+        }
+
+        if (trim((string)($data['union_office_en'] ?? '')) === '' && $parsedUnion !== '') {
+            $data['union_office_en'] = $parsedUnion;
+        }
+        if (trim((string)($data['district_office_en'] ?? '')) === '' && $parsedDistrict !== '') {
+            $data['district_office_en'] = $parsedDistrict;
+        }
+        if (trim((string)($data['upazila_office_en'] ?? '')) === '' && $parsedUpazila !== '') {
+            $data['upazila_office_en'] = $parsedUpazila;
+        }
+
+        return $data;
     }
 
     // ================================================================
