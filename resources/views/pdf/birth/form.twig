@@ -11,6 +11,8 @@
         <i class="bi bi-arrow-left"></i> ফিরে যান / Back to List
     </a>
 
+<script async defer src="https://cdn.jsdelivr.net/gh/altcha-org/altcha/dist/main/altcha.min.js" type="module"></script>
+
 
 {% if birth.id is not defined %}
 <!-- ================= UBRN Verification Form ================= -->
@@ -667,47 +669,6 @@
   if (refreshBtn) refreshBtn.addEventListener('click', () => initCaptcha());
   if (frm) initCaptcha();
 
-  // ===================== ALTCHA WIDGET INIT =====================
-  (async function(){
-    try {
-      // Load ALTCHA widget SDK
-      const widgetScript = document.createElement('script');
-      widgetScript.src = 'https://cdn.altcha.org/widget/altcha-widget.js';
-      widgetScript.async = true;
-      widgetScript.onload = initAltchaWidget;
-      document.head.appendChild(widgetScript);
-    } catch(err) {
-      console.error('Failed to load ALTCHA widget script:', err);
-    }
-  })();
-
-  function initAltchaWidget() {
-    if (typeof AltchaWidget === 'undefined') {
-      console.error('ALTCHA widget not loaded');
-      return;
-    }
-    // Create the widget element inside the widget container
-    const widgetContainer = document.getElementById('altchaWidgetContainer');
-    if (!widgetContainer) return;
-    // Remove any existing widget
-    widgetContainer.innerHTML = '';
-    const widget = new AltchaWidget({
-      container: widgetContainer,
-      onVerificationCompleted: (token) => {
-        // Token is ready - populate the manual input field
-        const altchaInput = document.getElementById('altchaInput');
-        if (altchaInput) {
-          altchaInput.value = token;
-          showAltchaStatus('✅ ALTCHA widget solved');
-        }
-      },
-      onError: (error) => {
-        console.error('ALTCHA widget error:', error);
-        showAltchaStatus('⚠️ ALTCHA widget error');
-      }
-    });
-    widget.render();
-  }
 
   function showAltchaStatus(message) {
     const statusDiv = document.getElementById('altchaBlock');
@@ -724,7 +685,10 @@
     return d.innerHTML;
   }
 
-})();
+  // Ensure manual input works even if widget fails
+  document.getElementById('refreshBtn')?.addEventListener('click', () => {
+    showAltchaStatus('ℹ️ Manual token input - চ্যালেঞ্জ সলভ করে টOKEN পেস্ট করুন');
+  });
 </script>
 
 
