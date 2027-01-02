@@ -668,22 +668,30 @@
   if (frm) initCaptcha();
 
   // ===================== ALTCHA WIDGET INIT =====================
+  // Note: Widget SDK may not load in all environments; manual token input
+  // remains the primary method. Widget is a convenience enhancement.
   (async function(){
     try {
-      // Load ALTCHA widget SDK
+      // Load ALTCHA widget SDK - may fail in restricted networks
       const widgetScript = document.createElement('script');
       widgetScript.src = 'https://cdn.altcha.org/widget/altcha-widget.js';
       widgetScript.async = true;
+      widgetScript.onerror = function() {
+        console.warn('ALTCHA widget SDK failed to load - using manual token input');
+        showAltchaStatus('⚠️ Widget SDK unavailable - টোকেন ম্যানুয়ালি পেস্ট করুন');
+      };
       widgetScript.onload = initAltchaWidget;
       document.head.appendChild(widgetScript);
     } catch(err) {
       console.error('Failed to load ALTCHA widget script:', err);
+      showAltchaStatus('⚠️ Widget SDK error - টোকেন ম্যানুয়ালি পেস্ট করুন');
     }
   })();
 
   function initAltchaWidget() {
     if (typeof AltchaWidget === 'undefined') {
-      console.error('ALTCHA widget not loaded');
+      console.error('ALTCHA widget not loaded - using manual input');
+      showAltchaStatus('ℹ️ Widget not active - ম্যানুয়াল টOKEN পেস্ট করুন');
       return;
     }
     // Create the widget element inside the widget container
@@ -703,7 +711,7 @@
       },
       onError: (error) => {
         console.error('ALTCHA widget error:', error);
-        showAltchaStatus('⚠️ ALTCHA widget error');
+        showAltchaStatus('⚠️ ALTCHA widget error - টোকেন পেস্ট করুন');
       }
     });
     widget.render();
@@ -724,7 +732,10 @@
     return d.innerHTML;
   }
 
-})();
+  // Ensure manual input works even if widget fails
+  document.getElementById('refreshBtn')?.addEventListener('click', () => {
+    showAltchaStatus('ℹ️ Manual token input - চ্যালেঞ্জ সলভ করে টOKEN পেস্ট করুন');
+  });
 </script>
 
 

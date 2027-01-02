@@ -18,6 +18,13 @@ declare(strict_types=1);
 
 date_default_timezone_set('Asia/Dhaka');
 
+// BDRIS Verification API Configuration
+define('BDRIS_BASE_URL', $_ENV['BDRIS_BASE_URL'] ?? 'https://everify.bdris.gov.bd');
+define('BDRIS_CLIENT_ID', $_ENV['BDRIS_CLIENT_ID'] ?? '');
+define('BDRIS_CLIENT_SECRET', $_ENV['BDRIS_CLIENT_SECRET'] ?? '');
+define('BDRIS_TOKEN_URL', $_ENV['BDRIS_TOKEN_URL'] ?? (BDRIS_BASE_URL . '/auth/connect/token'));
+define('BDRIS_SCOPE', $_ENV['BDRIS_SCOPE'] ?? 'openid profile');
+
 
 
 // Prevent direct access
