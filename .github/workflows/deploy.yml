@@ -15,6 +15,7 @@ on:
         description: >-
           Run a full database backup on the server via SSH after deploy
           (best-effort, uses existing SSH_* secrets; no new secret needed)
+        # storage/db_backups is ignored by deploy config (see testBackupDirectoryIsIgnoredByDeployConfig)
         required: false
         default: true
         type: boolean
