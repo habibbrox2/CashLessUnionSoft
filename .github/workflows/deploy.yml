@@ -301,42 +301,15 @@ jobs:
           (cd remote-log-archive && lftp -u "$FTP_USERNAME","$FTP_PASSWORD" -p "$FTP_PORT" "$FTP_HOST" -e "$LFTP_SET cd $REMOTE_DIR; mget *.log; bye") || echo "Warning: remote log archive skipped/failed."
           lftp -u "$FTP_USERNAME","$FTP_PASSWORD" -p "$FTP_PORT" "$FTP_HOST" -e "$LFTP_SET cd $REMOTE_DIR; glob -a rm -f -- *.log; bye" || echo "Warning: remote log clear skipped/failed (directory may not exist)."
 
-      - name: Deploy via FTP
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+      - name: SFTP Deploy
+        uses:pesquera/action-ftp-sync@v1
         with:
           server: ${{ secrets.FTP_HOST }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           port: ${{ secrets.FTP_PORT }}
-          protocol: ${{ secrets.FTP_PROTOCOL }}
-          local-dir: ./
-          server-dir: ${{ secrets.FTP_REMOTE_DIR }}
-          dangerous-clean-slate: false
-          exclude: |
-            **/.env
-            **/.env.*
-            .env
-            .env.*
-            .git*
-            .github*
-            README.md
-            .gitignore
-            config/*firebase*.json
-            config/*-adminsdk-*.json
-            config/*-serviceaccount*.json
-            storage/logs/**
-            storage/cache/**
-            storage/db_backups/**
-            database/backups/**
-            vendor/**/.github
-            vendor/**/.github/**
-            vendor/**/.git*
-            vendor/**/tests/**
-            tests/**
-            phpunit*
-            *.md
-            .editorconfig
-
+          protocol: sftp
+          remote_path: ${{ secrets.FTP_REMOTE_DIR }}
       # Full DB backup ON THE SERVER (production DB is localhost there, so
       # mysqldump/php-dump must run via SSH, not on the runner).
       # Best-effort: uses existing SSH_* secrets, username derived from
